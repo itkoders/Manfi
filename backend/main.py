@@ -154,16 +154,16 @@ def query_api(body: QueryInput, authorization: str | None = Header(default=None)
             raise HTTPException(401, "Avval kabinetga kirish kerak")
 
     with db() as conn:
-        if claims:
-            set_scope(conn, claims)
-        elif auth_kind:
-            # Login lookups are tightly matched above; RLS is bypassed only for this single lookup.
+        if auth_kind:
+            # A fresh login lookup may replace an older session on this device.
             conn.execute("SELECT set_config('app.role', 'login', true)")
             conn.execute("SELECT set_config('app.center_id', '', true)")
             conn.execute("SELECT set_config('app.teacher_id', '', true)")
             conn.execute("SELECT set_config('app.teacher_uid', '', true)")
             conn.execute("SELECT set_config('app.student_id', '', true)")
             conn.execute("SELECT set_config('app.portal_key', '', true)")
+        elif claims:
+            set_scope(conn, claims)
         elif re.match(r"^insert\s+into\s+centers\b", sql, re.I):
             conn.execute("SELECT set_config('app.role', 'bootstrap', true)")
         else:
