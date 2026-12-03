@@ -126,7 +126,7 @@ def set_scope(conn, claims: dict):
 
 @app.api_route("/", methods=["GET", "HEAD"])
 def root():
-    return {"service": "manfi-api", "status": "ok", "version": "1.0.0"}
+    return health()
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health():
