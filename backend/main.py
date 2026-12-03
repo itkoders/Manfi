@@ -81,6 +81,8 @@ def validate_sql(sql: str) -> tuple[str, set[str]]:
     if not re.match(r"^(select|insert|update|delete)\b", normalized, re.I):
         raise HTTPException(403, "Bu SQL amali ruxsat etilmagan")
     if re.search(r"\b(drop|alter|truncate|grant|revoke|copy|call|do|create|vacuum|attach|detach)\b", normalized, re.I):
+    if re.search(r"\b(set_config|set\s+role|current_setting|pg_[a-z0-9_]*|dblink|lo_import|lo_export|pg_sleep|setval|nextval)\b", normalized, re.I):
+        raise HTTPException(403, "Bu SQL funksiyasiga ruxsat etilmagan")
         raise HTTPException(403, "Bu SQL amali ruxsat etilmagan")
     mentioned = set(re.findall(r"\b(?:from|join|into)\s+([a-z_][a-z0-9_]*)", normalized, re.I))
     update_match = re.match(r"^update\s+([a-z_][a-z0-9_]*)", normalized, re.I)
