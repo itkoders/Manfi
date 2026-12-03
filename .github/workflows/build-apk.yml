@@ -34,7 +34,21 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK & Accept Licenses
-        uses: android-actions/setup-android@v3
+        shell: bash
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android sdkmanager not found"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "build-tools;36.0.0"
+          AVAILABLE_PLATFORMS="$("$SDKMANAGER" --list | grep -oE 'platforms;android-36(\\.1)?' | sort -u || true)"
+          if echo "$AVAILABLE_PLATFORMS" | grep -q 'platforms;android-36.1'; then
+            "$SDKMANAGER" "platforms;android-36.1"
+          else
+            "$SDKMANAGER" "platforms;android-36"
+          fi
 
       - name: Ensure Android SDK Licenses Accepted
         run: |
