@@ -275,6 +275,10 @@ fun ParentPortalContent(
     val tabs = listOf("Testlar & Rasch", "Davomat & Vazifa", "To'lovlar", "Xabarlar")
 
     val testEntries = remember(snapshot.recentTestsJson) { parsePortalTests(snapshot.recentTestsJson) }
+    // Use completed test results as a fallback if the stored history array is empty.
+    val progressValues = remember(snapshot.testScoresHistory, testEntries) {
+        snapshot.testScoresHistory.ifEmpty { testEntries.asReversed().map { it.pct } }
+    }
     val attendanceEntries = remember(snapshot.recentAttendanceJson) { parsePortalAttendance(snapshot.recentAttendanceJson) }
     val homeworkEntries = remember(snapshot.recentHomeworkJson) { parsePortalHomework(snapshot.recentHomeworkJson) }
     val paymentEntries = remember(snapshot.recentPaymentsJson) { parsePortalPayments(snapshot.recentPaymentsJson) }
@@ -455,16 +459,28 @@ fun ParentPortalContent(
         }
 
         // 4. Progress Chart
-        if (snapshot.testScoresHistory.isNotEmpty()) {
-            item {
-                CleanCard(modifier = Modifier.fillMaxWidth()) {
+        item {
+            CleanCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "O'zlashtirish dinamikasi",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                if (progressValues.isNotEmpty()) {
                     Text(
-                        text = "O'zlashtirish dinamikasi",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        text = "So'nggi ${progressValues.size} ta test natijasi • O'rtacha: ${String.format(Locale.US, "%.1f%%", progressValues.average())}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(8.dp))
-                    ProgressSparklineChart(values = snapshot.testScoresHistory)
+                    ProgressSparklineChart(values = progressValues)
+                } else {
+                    Text(
+                        text = "Hozircha bajarilgan test natijasi yo'q. O'quvchi test topshirgach, o'zlashtirish grafigi shu yerda avtomatik yangilanadi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
