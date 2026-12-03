@@ -136,11 +136,9 @@ jobs:
           TAG: ${{ steps.app_version.outputs.tag }}
           RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
         run: |
-          NOTES="${RELEASE_NOTES:-Ta'lim Nazorati $TAG yangilanishi.}"
+          NOTES="${RELEASE_NOTES:-Yangi versiya tayyor.}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" talim-nazorati.apk --clobber
           else
-            gh release create "$TAG" talim-nazorati.apk \
-              --title "Ta'lim Nazorati $TAG" \
-              --notes "$NOTES"
+            gh release create "$TAG" talim-nazorati.apk --title "Talim Nazorati ${TAG}" --notes "$NOTES"
           fi
