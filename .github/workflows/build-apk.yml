@@ -61,6 +61,13 @@ jobs:
       - name: Prepare safe build environment
         run: cp .env.example .env
 
+      # Keep one signing certificate across builds so Android can update the installed app.
+      - name: Restore persistent debug signing key
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: manfi-android-signing-key-v1
+
       - name: Decode debug signing keystore
         run: |
           if [ -f debug.keystore.base64 ]; then
