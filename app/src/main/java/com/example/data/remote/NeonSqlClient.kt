@@ -1,7 +1,6 @@
 package com.example.data.remote
 
 import android.util.Log
-import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,9 +27,7 @@ data class NeonQueryResult(
     val rowCount: Int
 )
 
-class NeonSqlClient(
-    private val connectionStringProvider: () -> String = { BuildConfig.NEON_DATABASE_URL }
-) {
+class NeonSqlClient {
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -38,56 +35,22 @@ class NeonSqlClient(
         .retryOnConnectionFailure(true)
         .build()
 
-    private val schemaMutex = Mutex()
     @Volatile
-    private var schemaInitialized = false
+    private var sessionToken: String? = null
 
-    fun isConfigured(): Boolean {
-        val raw = normalizeConnectionString(connectionStringProvider())
-        return raw.isNotBlank() &&
-            raw != "NEON_DATABASE_URL_DEFAULT_VALUE" &&
-            (raw.startsWith("postgres://", ignoreCase = true) ||
-                raw.startsWith("postgresql://", ignoreCase = true))
-    }
+    fun isConfigured(): Boolean = true
 
-    private fun resolveEndpointAndConnString(): Pair<String, String> {
-        val conn = normalizeConnectionString(connectionStringProvider())
-        if (!isConfigured()) {
-            throw NeonSqlException(
-                httpCode = 0,
-                sqlState = "CONFIG_MISSING",
-                message = "Neon ma'lumotlar bazasi ulanmagan. AI Studio Secrets yoki GitHub Secrets bo'limiga NEON_DATABASE_URL ni kiriting."
-            )
-        }
-        val host = extractHost(conn)
-        if (host.isBlank()) {
-            throw NeonSqlException(
-                httpCode = 0,
-                sqlState = "INVALID_URL",
-                message = "NEON_DATABASE_URL manzili noto'g'ri formatda."
-            )
-        }
-        return "https://$host/sql" to conn
-    }
+    private fun resolveEndpoint(): String = "https://manfi-api.onrender.com/v1/query"
 
     suspend fun ensureSchema() {
-        if (schemaInitialized) return
-        schemaMutex.withLock {
-            if (schemaInitialized) return
-            for (ddl in SCHEMA_STATEMENTS) {
-                executeRaw(ddl, emptyList())
-            }
-            schemaInitialized = true
-        }
+        // Schema is managed centrally by the Manfi backend migrations.
     }
 
     suspend fun query(sql: String, params: List<Any?> = emptyList()): NeonQueryResult {
-        ensureSchema()
         return executeRaw(sql, params)
     }
 
     private suspend fun executeRaw(sql: String, params: List<Any?>): NeonQueryResult = withContext(Dispatchers.IO) {
-        val (endpointUrl, connString) = resolveEndpointAndConnString()
         val paramsArray = JSONArray().apply {
             params.forEach { value ->
                 when (value) {
@@ -104,20 +67,21 @@ class NeonSqlClient(
             put("params", paramsArray)
         }.toString()
 
-        val request = Request.Builder()
-            .url(endpointUrl)
+        val requestBuilder = Request.Builder()
+            .url(resolveEndpoint())
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .header("Content-Type", "application/json; charset=utf-8")
-            .header("Neon-Connection-String", connString)
-            .build()
+        sessionToken?.takeIf { it.isNotBlank() }?.let {
+            requestBuilder.header("Authorization", "Bearer $it")
+        }
 
         val response = try {
-            httpClient.newCall(request).execute()
+            httpClient.newCall(requestBuilder.build()).execute()
         } catch (e: IOException) {
             throw NeonSqlException(
                 httpCode = 0,
                 sqlState = "NETWORK_ERROR",
-                message = "Internet aloqasi yo'q yoki Neon serveriga ulanib bo'lmadi.",
+                message = "Internet aloqasi yo'q yoki Manfi serveriga ulanib bo'lmadi.",
                 cause = e
             )
         }
@@ -125,21 +89,21 @@ class NeonSqlClient(
         response.use { res ->
             val rawBody = res.body?.string().orEmpty()
             if (!res.isSuccessful) {
-                val parsed = try {
-                    JSONObject(rawBody)
-                } catch (_: Exception) {
-                    null
-                }
-                val pgMsg = parsed?.optString("message").orEmpty().ifBlank { rawBody.take(240) }
-                val pgCode = parsed?.optString("code").orEmpty()
-                Log.e(TAG, "Neon HTTP ${res.code} ($pgCode): $pgMsg")
+                val parsed = try { JSONObject(rawBody) } catch (_: Exception) { null }
+                val detail = parsed?.opt("detail")
+                val detailObject = detail as? JSONObject
+                val pgMsg = detailObject?.optString("message")
+                    ?: detail?.toString()
+                    ?: rawBody.take(240)
+                val pgCode = detailObject?.optString("code").orEmpty()
+                Log.e(TAG, "Manfi API HTTP ${res.code} ($pgCode): $pgMsg")
                 val friendly = when {
-                    res.code == 401 || res.code == 403 || pgMsg.contains("password authentication failed", ignoreCase = true) ->
-                        "Neon bazasi paroli yoki ulanish ruxsati noto'g'ri (NEON_DATABASE_URL ni tekshiring)."
+                    res.code == 401 || res.code == 403 ->
+                        "Kirish muddati tugagan yoki kabinetga qayta kirish kerak."
                     pgCode == "23505" ->
                         "Bu ma'lumot allaqachon mavjud."
                     else ->
-                        "Neon bazasi xatoligi (${res.code}): ${pgMsg.ifBlank { "so'rov bajarilmadi" }}"
+                        "Manfi serverida xatolik (${res.code}): ${pgMsg.ifBlank { "so'rov bajarilmadi" }}"
                 }
                 throw NeonSqlException(res.code, pgCode, friendly)
             }
@@ -148,6 +112,9 @@ class NeonSqlClient(
                 return@withContext NeonQueryResult(emptyList(), 0)
             }
             val json = JSONObject(rawBody)
+            json.optString("session_token").takeIf { it.isNotBlank() && it != "null" }?.let {
+                sessionToken = it
+            }
             val rowsJson = json.optJSONArray("rows") ?: JSONArray()
             val list = buildList(rowsJson.length()) {
                 for (i in 0 until rowsJson.length()) {
