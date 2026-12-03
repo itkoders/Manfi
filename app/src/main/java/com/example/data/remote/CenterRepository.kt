@@ -218,30 +218,50 @@ class CenterRepository(
     /**
      * Initializes the active session from Neon PostgreSQL using the stored centerId & role.
      */
+    /**
+     * Restores the signed API session from the stored role credential before loading center data.
+     */
     suspend fun ensureSessionInitialized(
         preferredCenterId: String?,
         role: String = UserRole.ADMIN.name,
         accessKey: String = ""
     ): Result<Pair<UserProfile, TutoringCenter>> {
         val cleanCenterId = preferredCenterId?.trim().orEmpty()
-        if (cleanCenterId.isBlank()) {
+        if (cleanCenterId.isBlank() || accessKey.isBlank()) {
             return Result.failure(IllegalStateException("Sessiya topilmadi. Qaytadan kirish kodini kiriting."))
         }
         return try {
-            val center = fetchCenterById(cleanCenterId)
-                ?: return Result.failure(IllegalStateException("Markaz topilmadi. Kirish sahifasidan qayta kiring."))
-
-            if (role.equals(UserRole.TEACHER.name, ignoreCase = true)) {
+            val isTeacher = role.equals(UserRole.TEACHER.name, ignoreCase = true)
+            val teacher = if (isTeacher) {
                 val teacherRes = neon.query(
                     "SELECT * FROM teachers WHERE center_id = \$1::text AND teacher_uid = \$2::text LIMIT 1",
                     listOf(cleanCenterId, accessKey)
                 )
-                val teacher = teacherRes.rows.firstOrNull()?.toTeacherRecord()
-                if (teacher != null && !teacher.active) {
+                val record = teacherRes.rows.firstOrNull()?.toTeacherRecord()
+                    ?: return Result.failure(IllegalStateException("O'qituvchi sessiyasi topilmadi. Qayta kiring."))
+                if (!record.active) {
                     return Result.failure(
                         IllegalStateException("Sizning o'qituvchi hisobingiz administrator tomonidan vaqtincha bloklangan.")
                     )
                 }
+                record
+            } else {
+                val portalRes = neon.query(
+                    "SELECT * FROM admin_portals WHERE admin_key = \$1::text LIMIT 1",
+                    listOf(accessKey)
+                )
+                val portal = portalRes.rows.firstOrNull()
+                    ?: return Result.failure(IllegalStateException("Admin sessiyasi topilmadi. Qayta kiring."))
+                if (!portal.colBool("active", true) || portal.colStr("center_id") != cleanCenterId) {
+                    return Result.failure(IllegalStateException("Admin kodi faol emas yoki markazga mos kelmaydi."))
+                }
+                null
+            }
+
+            val center = fetchCenterById(cleanCenterId)
+                ?: return Result.failure(IllegalStateException("Markaz topilmadi. Kirish sahifasidan qayta kiring."))
+
+            if (isTeacher) {
                 val uid = accessKey.ifBlank { "claimed_teacher" }
                 val profile = UserProfile(
                     id = uid,
