@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "6936004603",
+    "project_id": "neuron-talim-nazorati",
+    "storage_bucket": "neuron-talim-nazorati.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:6936004603:android:efbeb5d947709f2655ed5e",
+        "android_client_info": {
+          "package_name": "com.aistudio.talimnazorati.qxkmtv"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "6936004603-2d9ctec1llc88trd88ecdqjf4jrucr36.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.talimnazorati.qxkmtv",
+            "certificate_hash": "24bdf080d1202e425a902a5d4012d8f2ca9863f8"
+          }
+        },
+        {
+          "client_id": "6936004603-kslkm13p8bombqsa8e12d5p9piut32nn.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.talimnazorati.qxkmtv",
+            "certificate_hash": "1b0bcbb7901bfdba260ca98a8a99bbcf1082ccce"
+          }
+        },
+        {
+          "client_id": "6936004603-ffijnc3klle0i02ki01edq5b9l2gahef.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDzbK-7Ff7BomIf7e6YhdJ2l4W46X173l0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "6936004603-ffijnc3klle0i02ki01edq5b9l2gahef.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
