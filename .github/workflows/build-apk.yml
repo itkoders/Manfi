@@ -58,15 +58,8 @@ jobs:
             yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Prepare .env for Secrets Gradle Plugin
-        env:
-          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-        run: |
-          if [ -n "$NEON_DATABASE_URL" ]; then
-            printf 'NEON_DATABASE_URL=%s\n' "$NEON_DATABASE_URL" > .env
-          elif [ ! -f .env ]; then
-            cp .env.example .env
-          fi
+      - name: Prepare safe build environment
+        run: cp .env.example .env
 
       - name: Decode debug signing keystore
         run: |
