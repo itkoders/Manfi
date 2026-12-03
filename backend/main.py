@@ -124,11 +124,11 @@ def set_scope(conn, claims: dict):
     conn.execute("SELECT set_config('app.student_id', %s, true)", (str(claims.get("student_id", "")),))
     conn.execute("SELECT set_config('app.portal_key', %s, true)", (str(claims.get("portal_key", "")),))
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def root():
     return {"service": "manfi-api", "status": "ok", "version": "1.0.0"}
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     try:
         with db() as conn:
