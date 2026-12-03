@@ -417,22 +417,8 @@ class CenterRepository(
                 listOf(centerId, ownerUid, requestedName, membersJson, membersJson, adminKey, adminKey, now)
             )
 
-            neon.query(
-                """
-                INSERT INTO admin_portals (
-                    admin_key, center_id, center_name, owner_uid, active, version, created_at_epoch, updated_at_epoch
-                ) VALUES (
-                    \$1::text, \$2::text, \$3::text, \$4::text, TRUE, 1, \$5::bigint, \$5::bigint
-                )
-                ON CONFLICT (admin_key) DO UPDATE SET
-                    center_id = EXCLUDED.center_id,
-                    center_name = EXCLUDED.center_name,
-                    owner_uid = EXCLUDED.owner_uid,
-                    active = TRUE,
-                    updated_at_epoch = EXCLUDED.updated_at_epoch
-                """.trimIndent(),
-                listOf(adminKey, centerId, requestedName, ownerUid, now)
-            )
+            // The backend creates the admin_portals row atomically with the centers row.
+            // Do not send a second INSERT from the app: it duplicates the bootstrap operation.
 
             Result.success(centerId to adminKey)
         } catch (e: CancellationException) {
