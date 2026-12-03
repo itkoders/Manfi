@@ -64,8 +64,16 @@ WITH CHECK ((((current_setting('app.role'::text, true) = 'admin'::text) AND (cen
 
 DROP POLICY IF EXISTS parent_portals_scope ON manfi.parent_portals;
 CREATE POLICY parent_portals_scope ON manfi.parent_portals
-USING ((((current_setting('app.role'::text, true) = 'admin'::text) AND (center_id = current_setting('app.center_id'::text, true))) OR ((current_setting('app.role'::text, true) = 'parent'::text) AND (portal_key = current_setting('app.portal_key'::text, true))) OR (current_setting('app.role'::text, true) = 'login'::text)))
-WITH CHECK (((current_setting('app.role'::text, true) = 'admin'::text) AND (center_id = current_setting('app.center_id'::text, true))));
+USING ((((current_setting('app.role'::text, true) = 'admin'::text) AND (center_id = current_setting('app.center_id'::text, true))) OR ((current_setting('app.role'::text, true) = 'teacher'::text) AND (center_id = current_setting('app.center_id'::text, true)) AND (EXISTS ( SELECT 1
+   FROM manfi.students s
+  WHERE ((s.id = parent_portals.student_id) AND (s.center_id = current_setting('app.center_id'::text, true)) AND (((current_setting('app.teacher_uid'::text, true) <> ''::text) AND (s.teacher_uid = current_setting('app.teacher_uid'::text, true))) OR (s.group_id IN ( SELECT g.id
+           FROM manfi.study_groups g
+          WHERE ((g.center_id = current_setting('app.center_id'::text, true)) AND (((current_setting('app.teacher_uid'::text, true) <> ''::text) AND (g.teacher_uid = current_setting('app.teacher_uid'::text, true))) OR (g.assigned_teacher_id = current_setting('app.teacher_id'::text, true))))))))))) OR ((current_setting('app.role'::text, true) = 'parent'::text) AND (portal_key = current_setting('app.portal_key'::text, true))) OR (current_setting('app.role'::text, true) = 'login'::text)))
+WITH CHECK ((((current_setting('app.role'::text, true) = 'admin'::text) AND (center_id = current_setting('app.center_id'::text, true))) OR ((current_setting('app.role'::text, true) = 'teacher'::text) AND (center_id = current_setting('app.center_id'::text, true)) AND (EXISTS ( SELECT 1
+   FROM manfi.students s
+  WHERE ((s.id = parent_portals.student_id) AND (s.center_id = current_setting('app.center_id'::text, true)) AND (((current_setting('app.teacher_uid'::text, true) <> ''::text) AND (s.teacher_uid = current_setting('app.teacher_uid'::text, true))) OR (s.group_id IN ( SELECT g.id
+           FROM manfi.study_groups g
+          WHERE ((g.center_id = current_setting('app.center_id'::text, true)) AND (((current_setting('app.teacher_uid'::text, true) <> ''::text) AND (g.teacher_uid = current_setting('app.teacher_uid'::text, true))) OR (g.assigned_teacher_id = current_setting('app.teacher_id'::text, true)))))))))))));
 
 DROP POLICY IF EXISTS payments_scope ON manfi.payment_records;
 CREATE POLICY payments_scope ON manfi.payment_records
