@@ -74,6 +74,17 @@ def read_token(value: str | None) -> dict | None:
     except Exception:
         return None
 
+def adapt_numbered_params(sql: str, params: list[Any]) -> tuple[str, list[Any]]:
+    """Convert Android/PostgreSQL $1..$n placeholders to psycopg %s placeholders."""
+    indexes = [int(match.group(1)) for match in re.finditer(r"\$(\d+)", sql)]
+    if not indexes:
+        return sql, params
+    if any(index < 1 or index > len(params) for index in indexes):
+        raise HTTPException(400, "SQL parametrlar soni so'rovga mos kelmaydi")
+    adapted_sql = re.sub(r"\$(\d+)", "%s", sql)
+    adapted_params = [params[index - 1] for index in indexes]
+    return adapted_sql, adapted_params
+
 def validate_sql(sql: str) -> tuple[str, set[str]]:
     normalized = re.sub(r"\s+", " ", sql.strip()).rstrip(";").strip()
     if ";" in normalized or "--" in normalized or "/*" in normalized or "*/" in normalized:
@@ -150,7 +161,7 @@ def query_api(body: QueryInput, authorization: str | None = Header(default=None)
 
     if claims is None and auth_kind is None:
         # First-run is limited to creating a new center; its admin portal is inserted atomically.
-        if not re.match(r"^insert\\s+into\\s+centers\\b", sql, re.I):
+        if not re.match(r"^insert\s+into\s+centers\b", sql, re.I):
             raise HTTPException(401, "Avval kabinetga kirish kerak")
 
     with db() as conn:
@@ -168,7 +179,8 @@ def query_api(body: QueryInput, authorization: str | None = Header(default=None)
             conn.execute("SELECT set_config('app.role', 'bootstrap', true)")
 
         try:
-            cursor = conn.execute(sql, body.params)
+            driver_sql, driver_params = adapt_numbered_params(sql, body.params)
+            cursor = conn.execute(driver_sql, driver_params)
             rows = [dict(row) for row in cursor.fetchall()] if cursor.description else []
             row_count = cursor.rowcount if cursor.rowcount >= 0 else len(rows)
             token = issue_for_auth(auth_kind, rows) if auth_kind else None
@@ -181,7 +193,7 @@ def query_api(body: QueryInput, authorization: str | None = Header(default=None)
                     token = make_token(claims)
 
             # Insert the initial admin portal in the same transaction as the new center.
-            if not claims and re.match(r"^insert\\s+into\\s+centers\\b", sql, re.I):
+            if not claims and re.match(r"^insert\s+into\s+centers\b", sql, re.I):
                 if len(body.params) < 8:
                     raise HTTPException(400, "Markaz yaratish ma'lumotlari to'liq emas")
                 center_id = str(body.params[0])
