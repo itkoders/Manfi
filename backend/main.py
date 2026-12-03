@@ -148,12 +148,9 @@ def query_api(body: QueryInput, authorization: str | None = Header(default=None)
     claims = read_token(authorization)
     auth_kind = next((kind for kind, pattern in AUTH_PATTERNS.items() if pattern.match(sql)), None)
 
-    # Only the four existing code-login lookups are available without a session.
     if claims is None and auth_kind is None:
-        # First-run center creation: users can create a new isolated center and its own admin key.
-        is_center_create = bool(re.match(r"^insert\s+into\s+centers\b", sql, re.I))
-        is_admin_portal_create = bool(re.match(r"^insert\s+into\s+admin_portals\b", sql, re.I))
-        if not (is_center_create or is_admin_portal_create):
+        # First-run is limited to creating a new center; its admin portal is inserted atomically.
+        if not re.match(r"^insert\\s+into\\s+centers\\b", sql, re.I):
             raise HTTPException(401, "Avval kabinetga kirish kerak")
 
     with db() as conn:
@@ -167,10 +164,7 @@ def query_api(body: QueryInput, authorization: str | None = Header(default=None)
             conn.execute("SELECT set_config('app.portal_key', '', true)")
         elif claims:
             set_scope(conn, claims)
-        elif re.match(r"^insert\s+into\s+centers\b", sql, re.I):
-            conn.execute("SELECT set_config('app.role', 'bootstrap', true)")
         else:
-            # A first-run admin portal can only point to the center and owner created by this client.
             conn.execute("SELECT set_config('app.role', 'bootstrap', true)")
 
         try:
@@ -186,15 +180,23 @@ def query_api(body: QueryInput, authorization: str | None = Header(default=None)
                     claims["teacher_uid"] = uid
                     token = make_token(claims)
 
-            # Bootstrap admin session is issued only after the admin portal insert succeeds.
-            if not claims and re.match(r"^insert\s+into\s+admin_portals\b", sql, re.I):
-                if len(body.params) >= 4:
-                    portal = conn.execute(
-                        "SELECT center_id, active FROM admin_portals WHERE admin_key = %s LIMIT 1",
-                        (str(body.params[0]),),
-                    ).fetchone()
-                    if portal and portal["active"]:
-                        token = make_token({"role": "admin", "center_id": portal["center_id"]})
+            # Insert the initial admin portal in the same transaction as the new center.
+            if not claims and re.match(r"^insert\\s+into\\s+centers\\b", sql, re.I):
+                if len(body.params) < 8:
+                    raise HTTPException(400, "Markaz yaratish ma'lumotlari to'liq emas")
+                center_id = str(body.params[0])
+                owner_uid = str(body.params[1])
+                center_name = str(body.params[2])
+                admin_key = str(body.params[5])
+                now_epoch = int(body.params[7])
+                conn.execute(
+                    "INSERT INTO admin_portals (admin_key, center_id, center_name, owner_uid, active, version, created_at_epoch, updated_at_epoch) "
+                    "VALUES (%s, %s, %s, %s, TRUE, 1, %s, %s) "
+                    "ON CONFLICT (admin_key) DO UPDATE SET center_id=EXCLUDED.center_id, center_name=EXCLUDED.center_name, "
+                    "owner_uid=EXCLUDED.owner_uid, active=TRUE, updated_at_epoch=EXCLUDED.updated_at_epoch",
+                    (admin_key, center_id, center_name, owner_uid, now_epoch, now_epoch),
+                )
+                token = make_token({"role": "admin", "center_id": center_id})
             return {"rows": rows, "rowCount": row_count, "session_token": token}
         except HTTPException:
             raise
