@@ -1050,14 +1050,19 @@ class CenterRepository(
         monthlyFee: Double,
         discountPercent: Double,
         portalLogin: String = "",
-        portalCode: String = ""
+        portalCode: String = "",
+        actingTeacherUid: String = ""
     ): Result<StudentRecord> {
         val id = existingStudent?.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().replace("-", "").take(20)
         return try {
             val resolvedGroupId = group?.id.orEmpty()
             val resolvedGroupName = group?.name ?: existingStudent?.groupName.orEmpty().ifBlank { "Guruhsiz" }
             val resolvedSubject = subject.trim().ifBlank { group?.subject.orEmpty().ifBlank { "Umumiy" } }
-            val resolvedTeacherUid = group?.teacherUid?.takeIf {
+            // A teacher-created student must belong to that teacher even if the selected group
+            // was originally created by the center administrator.
+            val resolvedTeacherUid = actingTeacherUid.trim().takeIf {
+                it.isNotBlank() && !it.startsWith("pending_")
+            } ?: group?.teacherUid?.takeIf {
                 it.isNotBlank() && !it.startsWith("pending_")
             } ?: center.ownerUid.ifBlank { "admin_${center.id}" }
             val resolvedMembers = mergedMembers(center, resolvedTeacherUid)
