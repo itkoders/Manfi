@@ -1,0 +1,136 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Ixtiyoriy Reliz tegi (masalan: v1.1) — kiritilsa GitHub Release ham yaratiladi'
+        required: false
+        default: ''
+      release_notes:
+        description: 'Yangilanish izohi'
+        required: false
+        default: 'Yangi versiya tayyor.'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK & Accept Licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK Licenses Accepted
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          SDKMGR="$(find "$ANDROID_HOME" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          if [ -n "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Prepare .env for Secrets Gradle Plugin
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          if [ -n "$NEON_DATABASE_URL" ]; then
+            printf 'NEON_DATABASE_URL=%s\n' "$NEON_DATABASE_URL" > .env
+          elif [ ! -f .env ]; then
+            cp .env.example .env
+          fi
+
+      - name: Decode debug signing keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Resolve app version
+        id: app_version
+        run: |
+          TAG=""
+          if [[ "${{ github.ref_type }}" == "tag" && "${{ github.ref_name }}" == v* ]]; then
+            TAG="${{ github.ref_name }}"
+          elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+            if [[ "$TAG" != v* ]]; then
+              TAG="v$TAG"
+            fi
+          fi
+
+          if [[ -n "$TAG" ]]; then
+            VER_NAME="${TAG#v}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "${VER_NAME//[^0-9.]/}"
+            MAJOR=${MAJOR:-1}
+            MINOR=${MINOR:-0}
+            PATCH=${PATCH:-0}
+            VER_CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH ))
+            if (( VER_CODE < 1 )); then VER_CODE=1; fi
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "version_name=$VER_NAME" >> "$GITHUB_OUTPUT"
+            echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "version_name=1.0" >> "$GITHUB_OUTPUT"
+            echo "version_code=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Build Debug APK
+        run: |
+          gradle assembleDebug --no-daemon --no-configuration-cache --stacktrace \
+            -PappVersionCode="${{ steps.app_version.outputs.version_code }}" \
+            -PappVersionName="${{ steps.app_version.outputs.version_name }}"
+
+      - name: Copy release-named APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk talim-nazorati.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: talim-nazorati-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            talim-nazorati.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (for v* tags or manual release_tag)
+        if: steps.app_version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.app_version.outputs.tag }}
+          RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+        run: |
+          NOTES="${RELEASE_NOTES:-Ta'lim Nazorati $TAG yangilanishi.}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" talim-nazorati.apk --clobber
+          else
+            gh release create "$TAG" talim-nazorati.apk \
+              --title "Ta'lim Nazorati $TAG" \
+              --notes "$NOTES"
+          fi

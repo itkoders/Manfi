@@ -1,0 +1,819 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email == 'itkoders@gmail.com';
+    }
+
+    function hasValidServerTimestamps(data) {
+      return data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function hasValidMemberMetadata(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.teacherUid is string && data.teacherUid.size() >= 1 && data.teacherUid.size() <= 128 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
+             data.ownerUid in data.memberUids &&
+             data.version is int && data.version >= 1 &&
+             hasValidServerTimestamps(data);
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.role in ['ADMIN', 'TEACHER'] &&
+             data.centerId is string && data.centerId.size() >= 1 && data.centerId.size() <= 128 &&
+             (!('subject' in data) || (data.subject is string && data.subject.size() <= 100)) &&
+             data.active is bool &&
+             hasValidServerTimestamps(data);
+    }
+
+    function isValidCenter(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 50 &&
+             data.ownerUid in data.memberUids &&
+             data.testWeight is int && data.testWeight >= 0 && data.testWeight <= 100 &&
+             data.attendanceWeight is int && data.attendanceWeight >= 0 && data.attendanceWeight <= 100 &&
+             data.homeworkWeight is int && data.homeworkWeight >= 0 && data.homeworkWeight <= 100 &&
+             (data.testWeight + data.attendanceWeight + data.homeworkWeight) == 100 &&
+             data.parentPortalEnabled is bool &&
+             (!('adminUids' in data) || (data.adminUids is list && data.adminUids.size() <= 20)) &&
+             (!('adminCodeHash' in data) || (data.adminCodeHash is string && (data.adminCodeHash == '' || data.adminCodeHash.matches('^[a-f0-9]{64}$')))) &&
+             (!('lastAdminKey' in data) || (data.lastAdminKey is string && (data.lastAdminKey == '' || data.lastAdminKey.matches('^[a-f0-9]{64}$')))) &&
+             (!('lastInviteKey' in data) || (data.lastInviteKey is string && data.lastInviteKey.size() <= 128)) &&
+             (!('latestAppVersionCode' in data) || (data.latestAppVersionCode is int && data.latestAppVersionCode >= 0 && data.latestAppVersionCode <= 1000000)) &&
+             (!('latestAppVersionName' in data) || (data.latestAppVersionName is string && data.latestAppVersionName.size() <= 32)) &&
+             (!('updateDownloadUrl' in data) || (data.updateDownloadUrl is string && data.updateDownloadUrl.size() <= 300 && (data.updateDownloadUrl == '' || data.updateDownloadUrl.matches('^https://.*')))) &&
+             (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 500)) &&
+             (!('githubUpdateRepo' in data) || (data.githubUpdateRepo is string && data.githubUpdateRepo.size() <= 120)) &&
+             data.version is int && data.version >= 1 &&
+             hasValidServerTimestamps(data);
+    }
+
+    function isCenterAdminDoc(centerData) {
+      return centerData.ownerUid == request.auth.uid ||
+             (('adminUids' in centerData) && request.auth.uid in centerData.adminUids) ||
+             isBootstrappedAdmin();
+    }
+
+    function isCenterOwnerOrAdmin(centerId) {
+      let c = get(/databases/$(database)/documents/centers/$(centerId)).data;
+      return isCenterAdminDoc(c);
+    }
+
+    function isValidTeacher(data) {
+      return hasValidMemberMetadata(data) &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.email is string && data.email.size() <= 200 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+             data.active is bool &&
+             (!('portalLogin' in data) || (data.portalLogin is string && data.portalLogin.size() <= 64)) &&
+             (!('portalCode' in data) || (data.portalCode is string && data.portalCode.size() <= 32)) &&
+             (!('inviteKey' in data) || (data.inviteKey is string && data.inviteKey.size() <= 128)) &&
+             (!('lastInviteKey' in data) || (data.lastInviteKey is string && data.lastInviteKey.size() <= 128)) &&
+             (!('assignedGroupIds' in data) || (data.assignedGroupIds is list && data.assignedGroupIds.size() <= 50)) &&
+             (!('canManageStudents' in data) || data.canManageStudents is bool) &&
+             (!('canManageTests' in data) || data.canManageTests is bool) &&
+             (!('canManagePayments' in data) || data.canManagePayments is bool) &&
+             (!('salaryPercent' in data) || (data.salaryPercent is number && data.salaryPercent >= 0 && data.salaryPercent <= 100));
+    }
+
+    function isValidGroup(data) {
+      return hasValidMemberMetadata(data) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120 &&
+             data.scheduleDays is string && data.scheduleDays.size() >= 1 && data.scheduleDays.size() <= 100 &&
+             data.lessonTime is string && data.lessonTime.size() >= 1 && data.lessonTime.size() <= 50 &&
+             (!('assignedTeacherId' in data) || (data.assignedTeacherId is string && data.assignedTeacherId.size() <= 128));
+    }
+
+    function isValidStudent(data) {
+      return hasValidMemberMetadata(data) &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.phone is string && data.phone.size() <= 40 &&
+             data.parentPhone is string && data.parentPhone.size() <= 40 &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.groupName is string && data.groupName.size() <= 100 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+             data.enrolledDate is string && data.enrolledDate.size() >= 4 && data.enrolledDate.size() <= 32 &&
+             data.monthlyFee is number && data.monthlyFee >= 0 &&
+             data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 100 &&
+             (!('portalLogin' in data) || (data.portalLogin is string && data.portalLogin.size() <= 64)) &&
+             (!('portalCode' in data) || (data.portalCode is string && data.portalCode.size() <= 32)) &&
+             (!('portalKey' in data) || (data.portalKey is string && data.portalKey.size() <= 128));
+    }
+
+    function isValidAttendance(data) {
+      return hasValidMemberMetadata(data) &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.date is string && data.date.size() >= 8 && data.date.size() <= 32 &&
+             data.monthKey is string && data.monthKey.size() >= 6 && data.monthKey.size() <= 16 &&
+             data.status in ['KELDI', 'KELMADI', 'KECHIKDI', 'SABABLI'] &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300));
+    }
+
+    function isValidHomework(data) {
+      return hasValidMemberMetadata(data) &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.assignedDate is string && data.assignedDate.size() >= 8 && data.assignedDate.size() <= 32 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+             data.content is string && data.content.size() <= 1000 &&
+             data.completionStatus in ['BAJARILDI', 'QISMAN', 'BAJARILMADI'] &&
+             data.readinessScore is int && data.readinessScore >= 0 && data.readinessScore <= 100 &&
+             (!('teacherComment' in data) || (data.teacherComment is string && data.teacherComment.size() <= 500));
+    }
+
+    function isValidTest(data) {
+      return hasValidMemberMetadata(data) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 360 &&
+             data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 120 &&
+             data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 120 &&
+             data.anchorCalibrated is bool;
+    }
+
+    function isValidTestAttempt(data) {
+      return hasValidMemberMetadata(data) &&
+             data.attemptKey is string && isValidId(data.attemptKey) &&
+             data.testId is string && isValidId(data.testId) &&
+             data.testTitle is string && data.testTitle.size() >= 1 && data.testTitle.size() <= 160 &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.groupId is string && data.groupId.size() <= 128 &&
+             data.mode in ['ONLAYN', 'QOGOZ_OMR'] &&
+             data.answers is list && data.answers.size() <= 120 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 120 &&
+             data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 120 &&
+             data.percentage is number && data.percentage >= 0 && data.percentage <= 100 &&
+             data.wrongQuestions is list && data.wrongQuestions.size() <= 120 &&
+             data.uncertainQuestions is list && data.uncertainQuestions.size() <= 120 &&
+             data.raschTheta is number &&
+             data.raschSe is number &&
+             data.submittedAtEpoch is int && data.submittedAtEpoch >= 0;
+    }
+
+    function isValidPayment(data) {
+      return hasValidMemberMetadata(data) &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+             data.monthKey is string && data.monthKey.size() >= 6 && data.monthKey.size() <= 16 &&
+             data.monthlyFee is number && data.monthlyFee >= 0 &&
+             data.discountAmount is number && data.discountAmount >= 0 &&
+             data.paidAmount is number && data.paidAmount >= 0 &&
+             data.debtAmount is number &&
+             data.paymentDate is string && data.paymentDate.size() >= 8 && data.paymentDate.size() <= 32 &&
+             data.paymentType in ['TOLIQ', 'QISMAN', 'OLDINDAN'] &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300));
+    }
+
+    function isValidNotification(data) {
+      return hasValidMemberMetadata(data) &&
+             data.studentId is string && data.studentId.size() <= 128 &&
+             data.studentName is string && data.studentName.size() <= 120 &&
+             data.type in ['DAVOMAT', 'VAZIFA', 'TEST', 'TOLOV_MUDDAT', 'QARZDORLIK'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 800 &&
+             data.read is bool &&
+             data.sentTelegram is bool &&
+             data.createdAtEpoch is int && data.createdAtEpoch >= 0;
+    }
+
+    function isValidParentPortal(data) {
+      return hasValidMemberMetadata(data) &&
+             data.centerId is string && isValidId(data.centerId) &&
+             data.centerName is string && data.centerName.size() >= 1 && data.centerName.size() <= 120 &&
+             data.studentId is string && isValidId(data.studentId) &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+             data.groupName is string && data.groupName.size() <= 100 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+             data.teacherName is string && data.teacherName.size() <= 120 &&
+             data.enrolledDate is string && data.enrolledDate.size() <= 32 &&
+             data.portalLogin is string && data.portalLogin.size() >= 1 && data.portalLogin.size() <= 64 &&
+             data.parentPortalEnabled is bool &&
+             data.overallRatingScore is number && data.overallRatingScore >= 0 && data.overallRatingScore <= 100 &&
+             data.averageTestPercent is number && data.averageTestPercent >= 0 && data.averageTestPercent <= 100 &&
+             data.attendancePercent is number && data.attendancePercent >= 0 && data.attendancePercent <= 100 &&
+             data.homeworkCompletionPercent is number && data.homeworkCompletionPercent >= 0 && data.homeworkCompletionPercent <= 100 &&
+             data.averageReadinessScore is number && data.averageReadinessScore >= 0 && data.averageReadinessScore <= 100 &&
+             data.raschTheta is number &&
+             data.hasRaschTheta is bool &&
+             data.raschLevelUz is string && data.raschLevelUz.size() <= 80 &&
+             data.presentCount is int && data.presentCount >= 0 &&
+             data.absentCount is int && data.absentCount >= 0 &&
+             data.lateCount is int && data.lateCount >= 0 &&
+             data.excusedCount is int && data.excusedCount >= 0 &&
+             data.currentMonthDue is number && data.currentMonthDue >= 0 &&
+             data.currentMonthPaid is number && data.currentMonthPaid >= 0 &&
+             data.currentMonthDebt is number && data.currentMonthDebt >= 0 &&
+             data.testScoresHistory is list && data.testScoresHistory.size() <= 50 &&
+             data.recentTestsJson is string && data.recentTestsJson.size() <= 15000 &&
+             data.recentAttendanceJson is string && data.recentAttendanceJson.size() <= 15000 &&
+             data.recentHomeworkJson is string && data.recentHomeworkJson.size() <= 15000 &&
+             data.recentPaymentsJson is string && data.recentPaymentsJson.size() <= 15000 &&
+             data.recentAlertsJson is string && data.recentAlertsJson.size() <= 15000;
+    }
+
+    function isValidTeacherInvite(data) {
+      return hasValidMemberMetadata(data) &&
+             data.centerId is string && isValidId(data.centerId) &&
+             data.centerName is string && data.centerName.size() >= 1 && data.centerName.size() <= 120 &&
+             data.teacherRecordId is string && isValidId(data.teacherRecordId) &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.phone is string && data.phone.size() <= 40 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 100 &&
+             data.portalLogin is string && data.portalLogin.size() >= 1 && data.portalLogin.size() <= 64 &&
+             data.active is bool &&
+             data.claimedUid is string && data.claimedUid.size() <= 128 &&
+             data.claimedEmail is string && data.claimedEmail.size() <= 200 &&
+             data.canManageStudents is bool &&
+             data.canManageTests is bool &&
+             data.canManagePayments is bool &&
+             data.salaryPercent is number && data.salaryPercent >= 0 && data.salaryPercent <= 100;
+    }
+
+    function hasActiveTeacherInvite(inviteKey, centerId) {
+      return inviteKey is string &&
+             inviteKey.matches('^[a-f0-9]{64}$') &&
+             exists(/databases/$(database)/documents/teacherInvites/$(inviteKey)) &&
+             get(/databases/$(database)/documents/teacherInvites/$(inviteKey)).data.active == true &&
+             get(/databases/$(database)/documents/teacherInvites/$(inviteKey)).data.centerId == centerId &&
+             (
+               get(/databases/$(database)/documents/teacherInvites/$(inviteKey)).data.claimedUid == '' ||
+               get(/databases/$(database)/documents/teacherInvites/$(inviteKey)).data.claimedUid == request.auth.uid
+             );
+    }
+
+    function isValidAdminPortal(data) {
+      return hasValidMemberMetadata(data) &&
+             data.centerId is string && isValidId(data.centerId) &&
+             data.centerName is string && data.centerName.size() >= 1 && data.centerName.size() <= 120 &&
+             data.active is bool;
+    }
+
+    function hasActiveAdminPortal(adminKey, centerId) {
+      return adminKey is string &&
+             adminKey.matches('^[a-f0-9]{64}$') &&
+             exists(/databases/$(database)/documents/adminPortals/$(adminKey)) &&
+             get(/databases/$(database)/documents/adminPortals/$(adminKey)).data.active == true &&
+             get(/databases/$(database)/documents/adminPortals/$(adminKey)).data.centerId == centerId;
+    }
+
+    // --- COLLECTIONS ---
+
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'role', 'centerId', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'role', 'centerId', 'subject', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) &&
+                       (incoming().role == 'TEACHER' || isBootstrappedAdmin());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'subject', 'centerId', 'updatedAt']) ||
+                         (isBootstrappedAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'subject', 'centerId', 'role', 'active', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /centers/{centerId} {
+      allow get: if isSignedIn() &&
+                    isValidId(centerId) &&
+                    (existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids || (('adminUids' in existing()) && request.auth.uid in existing().adminUids) || isBootstrappedAdmin());
+
+      allow list: if isSignedIn() &&
+                     (resource.data.ownerUid == request.auth.uid || request.auth.uid in resource.data.memberUids || (('adminUids' in resource.data) && request.auth.uid in resource.data.adminUids));
+
+      allow create: if isSignedIn() &&
+                       isValidId(centerId) &&
+                       centerId == request.auth.uid &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'name', 'memberUids', 'testWeight', 'attendanceWeight', 'homeworkWeight', 'parentPortalEnabled', 'version', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'name', 'memberUids', 'adminUids', 'adminCodeHash', 'lastAdminKey', 'testWeight', 'attendanceWeight', 'homeworkWeight', 'parentPortalEnabled', 'lastInviteKey', 'latestAppVersionCode', 'latestAppVersionName', 'updateDownloadUrl', 'updateNotes', 'githubUpdateRepo', 'version', 'createdAt', 'updatedAt']) &&
+                       isValidCenter(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(centerId) &&
+                       isValidCenter(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isCenterAdminDoc(existing()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'memberUids', 'adminUids', 'adminCodeHash', 'lastAdminKey', 'testWeight', 'attendanceWeight', 'homeworkWeight', 'parentPortalEnabled', 'lastInviteKey', 'latestAppVersionCode', 'latestAppVersionName', 'updateDownloadUrl', 'updateNotes', 'githubUpdateRepo', 'version', 'updatedAt'])
+                         ) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'lastInviteKey', 'version', 'updatedAt']) &&
+                           hasActiveTeacherInvite(incoming().lastInviteKey, centerId) &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+                           request.auth.uid in incoming().memberUids
+                         ) ||
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'adminUids', 'lastAdminKey', 'version', 'updatedAt']) &&
+                           hasActiveAdminPortal(incoming().lastAdminKey, centerId) &&
+                           ('adminCodeHash' in existing()) &&
+                           existing().adminCodeHash == incoming().lastAdminKey &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+                           request.auth.uid in incoming().memberUids &&
+                           (!('adminUids' in existing()) || incoming().adminUids.hasAll(existing().adminUids)) &&
+                           incoming().adminUids.size() <= ((('adminUids' in existing()) ? existing().adminUids.size() : 0) + 1) &&
+                           request.auth.uid in incoming().adminUids
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(centerId) && existing().ownerUid == request.auth.uid;
+
+      // 1. Teachers (Admin manages teachers; invited teacher can bind their claimed UID)
+      match /teachers/{teacherId} {
+        allow get: if isSignedIn() && isValidId(centerId) && isValidId(teacherId) && (request.auth.uid in existing().memberUids || existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId));
+        allow list: if isSignedIn() && isValidId(centerId) && (request.auth.uid in resource.data.memberUids || isCenterOwnerOrAdmin(centerId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(teacherId) &&
+                         (incoming().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(centerId)) &&
+                         (request.auth.uid in incoming().memberUids || isCenterOwnerOrAdmin(centerId)) &&
+                         incoming().keys().hasAll(['ownerUid', 'teacherUid', 'memberUids', 'fullName', 'email', 'subject', 'active', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'ownerUid', 'teacherUid', 'memberUids', 'fullName', 'email', 'phone', 'subject', 'active',
+                           'portalLogin', 'portalCode', 'inviteKey', 'lastInviteKey', 'assignedGroupIds',
+                           'canManageStudents', 'canManageTests', 'canManagePayments', 'salaryPercent',
+                           'version', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTeacher(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(teacherId) &&
+                         isValidTeacher(incoming()) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             (existing().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(centerId)) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'teacherUid', 'memberUids', 'fullName', 'email', 'phone', 'subject', 'active',
+                               'portalLogin', 'portalCode', 'inviteKey', 'lastInviteKey', 'assignedGroupIds',
+                               'canManageStudents', 'canManageTests', 'canManagePayments', 'salaryPercent',
+                               'version', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['teacherUid', 'email', 'memberUids', 'lastInviteKey', 'version', 'updatedAt']) &&
+                             hasActiveTeacherInvite(incoming().lastInviteKey, centerId) &&
+                             get(/databases/$(database)/documents/teacherInvites/$(incoming().lastInviteKey)).data.teacherRecordId == teacherId &&
+                             incoming().teacherUid == request.auth.uid &&
+                             incoming().memberUids.hasAll(existing().memberUids) &&
+                             request.auth.uid in incoming().memberUids
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(centerId) && isValidId(teacherId) && (existing().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(centerId));
+      }
+
+      // 2. Groups
+      match /groups/{groupId} {
+        allow get: if isSignedIn() && isValidId(centerId) && isValidId(groupId) && (
+          request.auth.uid in existing().memberUids ||
+          isCenterOwnerOrAdmin(centerId) ||
+          (('assignedTeacherId' in existing()) &&
+           existing().assignedTeacherId != '' &&
+           get(/databases/$(database)/documents/centers/$(centerId)/teachers/$(existing().assignedTeacherId)).data.teacherUid == request.auth.uid)
+        );
+        allow list: if isSignedIn() && isValidId(centerId) && (request.auth.uid in resource.data.memberUids || isCenterOwnerOrAdmin(centerId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(groupId) &&
+                         (incoming().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in incoming().memberUids && incoming().teacherUid == request.auth.uid)) &&
+                         incoming().keys().hasAll(['ownerUid', 'teacherUid', 'memberUids', 'name', 'subject', 'teacherName', 'scheduleDays', 'lessonTime', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerUid', 'teacherUid', 'memberUids', 'name', 'subject', 'teacherName', 'scheduleDays', 'lessonTime', 'assignedTeacherId', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidGroup(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(groupId) &&
+                         isValidGroup(incoming()) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid)) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['teacherUid', 'memberUids', 'name', 'subject', 'teacherName', 'scheduleDays', 'lessonTime', 'assignedTeacherId', 'version', 'updatedAt'])
+                           ) ||
+                           (
+                             ('assignedTeacherId' in existing()) &&
+                             existing().assignedTeacherId != '' &&
+                             get(/databases/$(database)/documents/centers/$(centerId)/teachers/$(existing().assignedTeacherId)).data.teacherUid == request.auth.uid &&
+                             get(/databases/$(database)/documents/centers/$(centerId)/teachers/$(existing().assignedTeacherId)).data.active == true &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['teacherUid', 'memberUids', 'version', 'updatedAt']) &&
+                             incoming().teacherUid == request.auth.uid &&
+                             incoming().memberUids.hasAll(existing().memberUids) &&
+                             request.auth.uid in incoming().memberUids
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(centerId) && isValidId(groupId) && (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid));
+      }
+
+      // 3. Students (PII protected to center members)
+      match /students/{studentId} {
+        allow get: if isSignedIn() && isValidId(centerId) && isValidId(studentId) && (request.auth.uid in existing().memberUids || isCenterOwnerOrAdmin(centerId));
+        allow list: if isSignedIn() && isValidId(centerId) && (request.auth.uid in resource.data.memberUids || isCenterOwnerOrAdmin(centerId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(studentId) &&
+                         (incoming().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in incoming().memberUids && incoming().teacherUid == request.auth.uid)) &&
+                         incoming().keys().hasAll(['ownerUid', 'teacherUid', 'memberUids', 'fullName', 'phone', 'parentPhone', 'groupId', 'groupName', 'subject', 'enrolledDate', 'monthlyFee', 'discountPercent', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerUid', 'teacherUid', 'memberUids', 'fullName', 'phone', 'parentPhone', 'groupId', 'groupName', 'subject', 'enrolledDate', 'monthlyFee', 'discountPercent', 'portalLogin', 'portalCode', 'portalKey', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidStudent(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(studentId) &&
+                         isValidStudent(incoming()) &&
+                         (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid) || isBootstrappedAdmin()) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['teacherUid', 'memberUids', 'fullName', 'phone', 'parentPhone', 'groupId', 'groupName', 'subject', 'enrolledDate', 'monthlyFee', 'discountPercent', 'portalLogin', 'portalCode', 'portalKey', 'version', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(centerId) && isValidId(studentId) && (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid));
+      }
+
+      // 4. Attendance
+      match /attendance/{attendanceId} {
+        allow get: if isSignedIn() && isValidId(centerId) && isValidId(attendanceId) && (request.auth.uid in existing().memberUids || isCenterOwnerOrAdmin(centerId));
+        allow list: if isSignedIn() && isValidId(centerId) && (request.auth.uid in resource.data.memberUids || isCenterOwnerOrAdmin(centerId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(attendanceId) &&
+                         (incoming().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in incoming().memberUids && incoming().teacherUid == request.auth.uid)) &&
+                         incoming().keys().hasAll(['ownerUid', 'teacherUid', 'memberUids', 'studentId', 'groupId', 'date', 'monthKey', 'status', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerUid', 'teacherUid', 'memberUids', 'studentId', 'groupId', 'date', 'monthKey', 'status', 'note', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidAttendance(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(attendanceId) &&
+                         isValidAttendance(incoming()) &&
+                         (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid)) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().studentId == existing().studentId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['groupId', 'date', 'monthKey', 'status', 'note', 'memberUids', 'version', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(centerId) && isValidId(attendanceId) && (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId));
+      }
+
+      // 5. Homework
+      match /homework/{homeworkId} {
+        allow get: if isSignedIn() && isValidId(centerId) && isValidId(homeworkId) && (request.auth.uid in existing().memberUids || isCenterOwnerOrAdmin(centerId));
+        allow list: if isSignedIn() && isValidId(centerId) && (request.auth.uid in resource.data.memberUids || isCenterOwnerOrAdmin(centerId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(homeworkId) &&
+                         (incoming().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in incoming().memberUids && incoming().teacherUid == request.auth.uid)) &&
+                         incoming().keys().hasAll(['ownerUid', 'teacherUid', 'memberUids', 'studentId', 'groupId', 'assignedDate', 'title', 'content', 'completionStatus', 'readinessScore', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerUid', 'teacherUid', 'memberUids', 'studentId', 'groupId', 'assignedDate', 'title', 'content', 'completionStatus', 'readinessScore', 'teacherComment', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidHomework(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(homeworkId) &&
+                         isValidHomework(incoming()) &&
+                         (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid)) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().studentId == existing().studentId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'completionStatus', 'readinessScore', 'teacherComment', 'memberUids', 'version', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(centerId) && isValidId(homeworkId) && (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId));
+      }
+
+      // 6. Tests
+      match /tests/{testId} {
+        allow get: if isSignedIn() && isValidId(centerId) && isValidId(testId) && (request.auth.uid in existing().memberUids || isCenterOwnerOrAdmin(centerId));
+        allow list: if isSignedIn() && isValidId(centerId) && (request.auth.uid in resource.data.memberUids || isCenterOwnerOrAdmin(centerId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(testId) &&
+                         (incoming().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in incoming().memberUids && incoming().teacherUid == request.auth.uid)) &&
+                         incoming().keys().hasAll(['ownerUid', 'teacherUid', 'memberUids', 'title', 'subject', 'groupId', 'durationMinutes', 'questionCount', 'questions', 'anchorCalibrated', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerUid', 'teacherUid', 'memberUids', 'title', 'subject', 'groupId', 'durationMinutes', 'questionCount', 'questions', 'anchorCalibrated', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidTest(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(testId) &&
+                         isValidTest(incoming()) &&
+                         (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid)) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'groupId', 'durationMinutes', 'questionCount', 'questions', 'anchorCalibrated', 'memberUids', 'version', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(centerId) && isValidId(testId) && (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid));
+      }
+
+      // 7. Test Attempts (Deduplicated by unique attemptId / attemptKey)
+      match /testAttempts/{attemptId} {
+        allow get: if isSignedIn() && isValidId(centerId) && isValidId(attemptId) && (request.auth.uid in existing().memberUids || isCenterOwnerOrAdmin(centerId));
+        allow list: if isSignedIn() && isValidId(centerId) && (request.auth.uid in resource.data.memberUids || isCenterOwnerOrAdmin(centerId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(attemptId) &&
+                         incoming().attemptKey == attemptId &&
+                         (incoming().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in incoming().memberUids && incoming().teacherUid == request.auth.uid)) &&
+                         incoming().keys().hasAll(['ownerUid', 'teacherUid', 'memberUids', 'attemptKey', 'testId', 'testTitle', 'studentId', 'groupId', 'mode', 'answers', 'correctCount', 'wrongCount', 'percentage', 'wrongQuestions', 'uncertainQuestions', 'raschTheta', 'raschSe', 'submittedAtEpoch', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerUid', 'teacherUid', 'memberUids', 'attemptKey', 'testId', 'testTitle', 'studentId', 'groupId', 'mode', 'answers', 'correctCount', 'wrongCount', 'percentage', 'wrongQuestions', 'uncertainQuestions', 'raschTheta', 'raschSe', 'submittedAtEpoch', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidTestAttempt(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(attemptId) &&
+                         isValidTestAttempt(incoming()) &&
+                         (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid)) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().attemptKey == existing().attemptKey &&
+                         incoming().testId == existing().testId &&
+                         incoming().studentId == existing().studentId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['answers', 'correctCount', 'wrongCount', 'percentage', 'wrongQuestions', 'uncertainQuestions', 'raschTheta', 'raschSe', 'memberUids', 'version', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(centerId) && isValidId(attemptId) && (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId));
+      }
+
+      // 8. Payments
+      match /payments/{paymentId} {
+        allow get: if isSignedIn() && isValidId(centerId) && isValidId(paymentId) && (request.auth.uid in existing().memberUids || isCenterOwnerOrAdmin(centerId));
+        allow list: if isSignedIn() && isValidId(centerId) && (request.auth.uid in resource.data.memberUids || isCenterOwnerOrAdmin(centerId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(paymentId) &&
+                         (incoming().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || (request.auth.uid in incoming().memberUids && incoming().teacherUid == request.auth.uid)) &&
+                         incoming().keys().hasAll(['ownerUid', 'teacherUid', 'memberUids', 'studentId', 'studentName', 'monthKey', 'monthlyFee', 'discountAmount', 'paidAmount', 'debtAmount', 'paymentDate', 'paymentType', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerUid', 'teacherUid', 'memberUids', 'studentId', 'studentName', 'monthKey', 'monthlyFee', 'discountAmount', 'paidAmount', 'debtAmount', 'paymentDate', 'paymentType', 'note', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidPayment(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(paymentId) &&
+                         isValidPayment(incoming()) &&
+                         (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || isBootstrappedAdmin()) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().studentId == existing().studentId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['studentName', 'monthKey', 'monthlyFee', 'discountAmount', 'paidAmount', 'debtAmount', 'paymentDate', 'paymentType', 'note', 'memberUids', 'version', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(centerId) && isValidId(paymentId) && (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId));
+      }
+
+      // 9. Notifications
+      match /notifications/{notificationId} {
+        allow get: if isSignedIn() && isValidId(centerId) && isValidId(notificationId) && (request.auth.uid in existing().memberUids || isCenterOwnerOrAdmin(centerId));
+        allow list: if isSignedIn() && isValidId(centerId) && (request.auth.uid in resource.data.memberUids || isCenterOwnerOrAdmin(centerId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(notificationId) &&
+                         (incoming().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId) || request.auth.uid in incoming().memberUids) &&
+                         incoming().keys().hasAll(['ownerUid', 'teacherUid', 'memberUids', 'studentId', 'studentName', 'type', 'title', 'message', 'read', 'sentTelegram', 'createdAtEpoch', 'version', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerUid', 'teacherUid', 'memberUids', 'studentId', 'studentName', 'type', 'title', 'message', 'read', 'sentTelegram', 'createdAtEpoch', 'version', 'createdAt', 'updatedAt']) &&
+                         isValidNotification(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(centerId) &&
+                         isValidId(notificationId) &&
+                         isValidNotification(incoming()) &&
+                         (request.auth.uid in existing().memberUids || isCenterOwnerOrAdmin(centerId)) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['read', 'sentTelegram', 'version', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(centerId) && isValidId(notificationId) && (existing().ownerUid == request.auth.uid || isCenterOwnerOrAdmin(centerId));
+      }
+    }
+
+    // Secret-keyed Parent & Student Portal summary snapshots
+    // Listing is strictly locked to center members; single-document get requires knowing the 64-hex SHA-256 portalKey.
+    match /parentPortals/{portalKey} {
+      allow get: if isSignedIn() &&
+                    portalKey.matches('^[a-f0-9]{64}$') &&
+                    (existing().parentPortalEnabled == true || existing().ownerUid == request.auth.uid || request.auth.uid in existing().memberUids);
+
+      allow list: if isSignedIn() &&
+                     (resource.data.ownerUid == request.auth.uid || request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+                       portalKey.matches('^[a-f0-9]{64}$') &&
+                       (incoming().ownerUid == request.auth.uid || (request.auth.uid in incoming().memberUids && incoming().teacherUid == request.auth.uid) || isBootstrappedAdmin() || isCenterOwnerOrAdmin(incoming().centerId)) &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'teacherUid', 'memberUids', 'centerId', 'centerName',
+                         'studentId', 'studentName', 'groupName', 'subject', 'teacherName',
+                         'enrolledDate', 'portalLogin', 'parentPortalEnabled',
+                         'overallRatingScore', 'averageTestPercent', 'attendancePercent',
+                         'homeworkCompletionPercent', 'averageReadinessScore', 'raschTheta',
+                         'hasRaschTheta', 'raschLevelUz', 'presentCount', 'absentCount',
+                         'lateCount', 'excusedCount', 'currentMonthDue', 'currentMonthPaid',
+                         'currentMonthDebt', 'testScoresHistory', 'recentTestsJson',
+                         'recentAttendanceJson', 'recentHomeworkJson', 'recentPaymentsJson',
+                         'recentAlertsJson', 'version', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'teacherUid', 'memberUids', 'centerId', 'centerName',
+                         'studentId', 'studentName', 'groupName', 'subject', 'teacherName',
+                         'enrolledDate', 'portalLogin', 'parentPortalEnabled',
+                         'overallRatingScore', 'averageTestPercent', 'attendancePercent',
+                         'homeworkCompletionPercent', 'averageReadinessScore', 'raschTheta',
+                         'hasRaschTheta', 'raschLevelUz', 'presentCount', 'absentCount',
+                         'lateCount', 'excusedCount', 'currentMonthDue', 'currentMonthPaid',
+                         'currentMonthDebt', 'testScoresHistory', 'recentTestsJson',
+                         'recentAttendanceJson', 'recentHomeworkJson', 'recentPaymentsJson',
+                         'recentAlertsJson', 'version', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidParentPortal(incoming());
+
+      allow update: if isSignedIn() &&
+                       portalKey.matches('^[a-f0-9]{64}$') &&
+                       isValidParentPortal(incoming()) &&
+                       (existing().ownerUid == request.auth.uid || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid) || isBootstrappedAdmin() || isCenterOwnerOrAdmin(existing().centerId)) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().studentId == existing().studentId &&
+                       incoming().centerId == existing().centerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'teacherUid', 'memberUids', 'centerName', 'studentName', 'groupName',
+                         'subject', 'teacherName', 'enrolledDate', 'portalLogin', 'parentPortalEnabled',
+                         'overallRatingScore', 'averageTestPercent', 'attendancePercent',
+                         'homeworkCompletionPercent', 'averageReadinessScore', 'raschTheta',
+                         'hasRaschTheta', 'raschLevelUz', 'presentCount', 'absentCount',
+                         'lateCount', 'excusedCount', 'currentMonthDue', 'currentMonthPaid',
+                         'currentMonthDebt', 'testScoresHistory', 'recentTestsJson',
+                         'recentAttendanceJson', 'recentHomeworkJson', 'recentPaymentsJson',
+                         'recentAlertsJson', 'version', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       portalKey.matches('^[a-f0-9]{64}$') &&
+                       (existing().ownerUid == request.auth.uid || (request.auth.uid in existing().memberUids && existing().teacherUid == request.auth.uid) || isBootstrappedAdmin() || isCenterOwnerOrAdmin(existing().centerId));
+    }
+
+    // Secret-keyed Teacher Invites (Admin creates login+code; teacher verifies via SHA-256 key and claims once)
+    match /teacherInvites/{inviteKey} {
+      allow get: if isSignedIn() &&
+                    inviteKey.matches('^[a-f0-9]{64}$') &&
+                    (existing().active == true || existing().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(existing().centerId));
+
+      allow list: if isSignedIn() &&
+                     (resource.data.ownerUid == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+                       inviteKey.matches('^[a-f0-9]{64}$') &&
+                       (incoming().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(incoming().centerId)) &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'teacherUid', 'memberUids', 'centerId', 'centerName',
+                         'teacherRecordId', 'fullName', 'phone', 'subject', 'portalLogin',
+                         'active', 'claimedUid', 'claimedEmail', 'canManageStudents',
+                         'canManageTests', 'canManagePayments', 'salaryPercent',
+                         'version', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'teacherUid', 'memberUids', 'centerId', 'centerName',
+                         'teacherRecordId', 'fullName', 'phone', 'subject', 'portalLogin',
+                         'active', 'claimedUid', 'claimedEmail', 'canManageStudents',
+                         'canManageTests', 'canManagePayments', 'salaryPercent',
+                         'version', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTeacherInvite(incoming());
+
+      allow update: if isSignedIn() &&
+                       inviteKey.matches('^[a-f0-9]{64}$') &&
+                       isValidTeacherInvite(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().centerId == existing().centerId &&
+                       incoming().teacherRecordId == existing().teacherRecordId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           (existing().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(existing().centerId)) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'teacherUid', 'memberUids', 'centerName', 'fullName', 'phone',
+                             'subject', 'portalLogin', 'active', 'claimedUid', 'claimedEmail',
+                             'canManageStudents', 'canManageTests', 'canManagePayments',
+                             'salaryPercent', 'version', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().active == true &&
+                           (existing().claimedUid == '' || existing().claimedUid == request.auth.uid) &&
+                           incoming().claimedUid == request.auth.uid &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'claimedUid', 'claimedEmail', 'memberUids', 'version', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       inviteKey.matches('^[a-f0-9]{64}$') &&
+                       (existing().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(existing().centerId));
+    }
+
+    // Secret-keyed Admin Portals (SHA-256 of admin access passcode; never stores raw passcode)
+    match /adminPortals/{adminKey} {
+      allow get: if isSignedIn() &&
+                    adminKey.matches('^[a-f0-9]{64}$') &&
+                    (existing().active == true || existing().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(existing().centerId));
+
+      allow list: if isSignedIn() &&
+                     (resource.data.ownerUid == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn() &&
+                       adminKey.matches('^[a-f0-9]{64}$') &&
+                       (incoming().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(incoming().centerId)) &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'teacherUid', 'memberUids', 'centerId', 'centerName',
+                         'active', 'version', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'teacherUid', 'memberUids', 'centerId', 'centerName',
+                         'active', 'version', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidAdminPortal(incoming());
+
+      allow update: if isSignedIn() &&
+                       adminKey.matches('^[a-f0-9]{64}$') &&
+                       isValidAdminPortal(incoming()) &&
+                       (existing().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(existing().centerId)) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().centerId == existing().centerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'memberUids', 'centerName', 'active', 'version', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       adminKey.matches('^[a-f0-9]{64}$') &&
+                       (existing().ownerUid == request.auth.uid || isBootstrappedAdmin() || isCenterOwnerOrAdmin(existing().centerId));
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Ta'lim Nazorati",
+  "description": "Repetitorlik faoliyati, o'quvchilar bilimi, testlar, OMR tekshirish, Rasch (1PL IRT) tahlili, kundalik davomat, uy vazifalari va oylik to'lovlarni boshqarish tizimi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

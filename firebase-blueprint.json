@@ -1,0 +1,425 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated teacher or administrator profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "TEACHER"] },
+        "centerId": { "type": "string" },
+        "subject": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "centerId", "active", "createdAt", "updatedAt"]
+    },
+    "TutoringCenter": {
+      "title": "TutoringCenter",
+      "description": "Tutoring workspace containing grading weights, teacher membership, and feature flags.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "testWeight": { "type": "integer" },
+        "attendanceWeight": { "type": "integer" },
+        "homeworkWeight": { "type": "integer" },
+        "parentPortalEnabled": { "type": "boolean" },
+        "adminUids": { "type": "array" },
+        "adminCodeHash": { "type": "string" },
+        "lastAdminKey": { "type": "string" },
+        "lastInviteKey": { "type": "string" },
+        "latestAppVersionCode": { "type": "integer" },
+        "latestAppVersionName": { "type": "string" },
+        "updateDownloadUrl": { "type": "string" },
+        "updateNotes": { "type": "string" },
+        "githubUpdateRepo": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "memberUids", "testWeight", "attendanceWeight", "homeworkWeight", "parentPortalEnabled", "version", "createdAt", "updatedAt"]
+    },
+    "TeacherRecord": {
+      "title": "TeacherRecord",
+      "description": "Teacher managed by administrator within a center, including generated login/code and role permissions.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "subject": { "type": "string" },
+        "active": { "type": "boolean" },
+        "portalLogin": { "type": "string" },
+        "portalCode": { "type": "string" },
+        "inviteKey": { "type": "string" },
+        "lastInviteKey": { "type": "string" },
+        "assignedGroupIds": { "type": "array" },
+        "canManageStudents": { "type": "boolean" },
+        "canManageTests": { "type": "boolean" },
+        "canManagePayments": { "type": "boolean" },
+        "salaryPercent": { "type": "number" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "fullName", "email", "subject", "active", "version", "createdAt", "updatedAt"]
+    },
+    "StudyGroup": {
+      "title": "StudyGroup",
+      "description": "Student learning group with schedule and assigned teacher.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "subject": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "scheduleDays": { "type": "string" },
+        "lessonTime": { "type": "string" },
+        "assignedTeacherId": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "name", "subject", "teacherName", "scheduleDays", "lessonTime", "version", "createdAt", "updatedAt"]
+    },
+    "StudentRecord": {
+      "title": "StudentRecord",
+      "description": "Enrolled student record with group assignment and monthly fee.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "fullName": { "type": "string" },
+        "phone": { "type": "string" },
+        "parentPhone": { "type": "string" },
+        "groupId": { "type": "string" },
+        "groupName": { "type": "string" },
+        "subject": { "type": "string" },
+        "enrolledDate": { "type": "string" },
+        "monthlyFee": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "portalLogin": { "type": "string" },
+        "portalCode": { "type": "string" },
+        "portalKey": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "fullName", "phone", "parentPhone", "groupId", "groupName", "subject", "enrolledDate", "monthlyFee", "discountPercent", "version", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily student attendance status.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "studentId": { "type": "string" },
+        "groupId": { "type": "string" },
+        "date": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "status": { "type": "string", "enum": ["KELDI", "KELMADI", "KECHIKDI", "SABABLI"] },
+        "note": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "studentId", "groupId", "date", "monthKey", "status", "version", "createdAt", "updatedAt"]
+    },
+    "HomeworkRecord": {
+      "title": "HomeworkRecord",
+      "description": "Daily homework assignment and 0-100 readiness evaluation.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "studentId": { "type": "string" },
+        "groupId": { "type": "string" },
+        "assignedDate": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "completionStatus": { "type": "string", "enum": ["BAJARILDI", "QISMAN", "BAJARILMADI"] },
+        "readinessScore": { "type": "integer" },
+        "teacherComment": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "studentId", "groupId", "assignedDate", "title", "content", "completionStatus", "readinessScore", "version", "createdAt", "updatedAt"]
+    },
+    "AssessmentTest": {
+      "title": "AssessmentTest",
+      "description": "Test blueprint with questions, A-D options, answer key, duration, and Rasch calibration.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "groupId": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "questionCount": { "type": "integer" },
+        "questions": { "type": "array" },
+        "anchorCalibrated": { "type": "boolean" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "title", "subject", "groupId", "durationMinutes", "questionCount", "questions", "anchorCalibrated", "version", "createdAt", "updatedAt"]
+    },
+    "TestAttempt": {
+      "title": "TestAttempt",
+      "description": "Unique student test submission from online test or OMR paper scan.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "attemptKey": { "type": "string" },
+        "testId": { "type": "string" },
+        "testTitle": { "type": "string" },
+        "studentId": { "type": "string" },
+        "groupId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["ONLAYN", "QOGOZ_OMR"] },
+        "answers": { "type": "array" },
+        "correctCount": { "type": "integer" },
+        "wrongCount": { "type": "integer" },
+        "percentage": { "type": "number" },
+        "wrongQuestions": { "type": "array" },
+        "uncertainQuestions": { "type": "array" },
+        "raschTheta": { "type": "number" },
+        "raschSe": { "type": "number" },
+        "submittedAtEpoch": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "attemptKey", "testId", "testTitle", "studentId", "groupId", "mode", "answers", "correctCount", "wrongCount", "percentage", "wrongQuestions", "uncertainQuestions", "raschTheta", "raschSe", "submittedAtEpoch", "version", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Monthly student tuition payment and debt record.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "monthlyFee": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "debtAmount": { "type": "number" },
+        "paymentDate": { "type": "string" },
+        "paymentType": { "type": "string", "enum": ["TOLIQ", "QISMAN", "OLDINDAN"] },
+        "note": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "studentId", "studentName", "monthKey", "monthlyFee", "discountAmount", "paidAmount", "debtAmount", "paymentDate", "paymentType", "version", "createdAt", "updatedAt"]
+    },
+    "NotificationRecord": {
+      "title": "NotificationRecord",
+      "description": "In-app and Telegram alert event.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "type": { "type": "string", "enum": ["DAVOMAT", "VAZIFA", "TEST", "TOLOV_MUDDAT", "QARZDORLIK"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "read": { "type": "boolean" },
+        "sentTelegram": { "type": "boolean" },
+        "createdAtEpoch": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "studentId", "studentName", "type", "title", "message", "read", "sentTelegram", "createdAtEpoch", "version", "createdAt", "updatedAt"]
+    },
+    "ParentPortalSnapshot": {
+      "title": "ParentPortalSnapshot",
+      "description": "Secret-keyed summary snapshot for parent and student cabinet viewing (never contains raw portalCode).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "centerId": { "type": "string" },
+        "centerName": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "groupName": { "type": "string" },
+        "subject": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "enrolledDate": { "type": "string" },
+        "portalLogin": { "type": "string" },
+        "parentPortalEnabled": { "type": "boolean" },
+        "overallRatingScore": { "type": "number" },
+        "averageTestPercent": { "type": "number" },
+        "attendancePercent": { "type": "number" },
+        "homeworkCompletionPercent": { "type": "number" },
+        "averageReadinessScore": { "type": "number" },
+        "raschTheta": { "type": "number" },
+        "hasRaschTheta": { "type": "boolean" },
+        "raschLevelUz": { "type": "string" },
+        "presentCount": { "type": "integer" },
+        "absentCount": { "type": "integer" },
+        "lateCount": { "type": "integer" },
+        "excusedCount": { "type": "integer" },
+        "currentMonthDue": { "type": "number" },
+        "currentMonthPaid": { "type": "number" },
+        "currentMonthDebt": { "type": "number" },
+        "testScoresHistory": { "type": "array" },
+        "recentTestsJson": { "type": "string" },
+        "recentAttendanceJson": { "type": "string" },
+        "recentHomeworkJson": { "type": "string" },
+        "recentPaymentsJson": { "type": "string" },
+        "recentAlertsJson": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "teacherUid", "memberUids", "centerId", "centerName",
+        "studentId", "studentName", "groupName", "subject", "teacherName",
+        "enrolledDate", "portalLogin", "parentPortalEnabled",
+        "overallRatingScore", "averageTestPercent", "attendancePercent",
+        "homeworkCompletionPercent", "averageReadinessScore", "raschTheta",
+        "hasRaschTheta", "raschLevelUz", "presentCount", "absentCount",
+        "lateCount", "excusedCount", "currentMonthDue", "currentMonthPaid",
+        "currentMonthDebt", "testScoresHistory", "recentTestsJson",
+        "recentAttendanceJson", "recentHomeworkJson", "recentPaymentsJson",
+        "recentAlertsJson", "version", "createdAt", "updatedAt"
+      ]
+    },
+    "TeacherInvite": {
+      "title": "TeacherInvite",
+      "description": "SHA-256 keyed teacher access invite generated by center admin (never stores raw portalCode).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "centerId": { "type": "string" },
+        "centerName": { "type": "string" },
+        "teacherRecordId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "phone": { "type": "string" },
+        "subject": { "type": "string" },
+        "portalLogin": { "type": "string" },
+        "active": { "type": "boolean" },
+        "claimedUid": { "type": "string" },
+        "claimedEmail": { "type": "string" },
+        "canManageStudents": { "type": "boolean" },
+        "canManageTests": { "type": "boolean" },
+        "canManagePayments": { "type": "boolean" },
+        "salaryPercent": { "type": "number" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "teacherUid", "memberUids", "centerId", "centerName",
+        "teacherRecordId", "fullName", "phone", "subject", "portalLogin",
+        "active", "claimedUid", "claimedEmail", "canManageStudents",
+        "canManageTests", "canManagePayments", "salaryPercent",
+        "version", "createdAt", "updatedAt"
+      ]
+    },
+    "AdminPortal": {
+      "title": "AdminPortal",
+      "description": "SHA-256 keyed admin access record for code-based administrator login (never stores raw admin passcode).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "centerId": { "type": "string" },
+        "centerName": { "type": "string" },
+        "active": { "type": "boolean" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "teacherUid", "memberUids", "centerId", "centerName", "active", "version", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private authenticated user profile."
+    },
+    "/centers/{centerId}": {
+      "schema": { "$ref": "#/entities/TutoringCenter" },
+      "description": "Tutoring center configuration and member access list."
+    },
+    "/centers/{centerId}/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/TeacherRecord" },
+      "description": "Teachers belonging to a tutoring center."
+    },
+    "/centers/{centerId}/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/StudyGroup" },
+      "description": "Study groups in a tutoring center."
+    },
+    "/centers/{centerId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentRecord" },
+      "description": "Students enrolled in a tutoring center."
+    },
+    "/centers/{centerId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records."
+    },
+    "/centers/{centerId}/homework/{homeworkId}": {
+      "schema": { "$ref": "#/entities/HomeworkRecord" },
+      "description": "Daily homework assignments and evaluations."
+    },
+    "/centers/{centerId}/tests/{testId}": {
+      "schema": { "$ref": "#/entities/AssessmentTest" },
+      "description": "Tests with questions and Rasch anchor flags."
+    },
+    "/centers/{centerId}/testAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/TestAttempt" },
+      "description": "Unique student test attempts (online and OMR)."
+    },
+    "/centers/{centerId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Monthly tuition payment and debt records."
+    },
+    "/centers/{centerId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationRecord" },
+      "description": "In-app and Telegram notifications."
+    },
+    "/parentPortals/{portalKey}": {
+      "schema": { "$ref": "#/entities/ParentPortalSnapshot" },
+      "description": "SHA-256 keyed parent & student portal summary snapshots."
+    },
+    "/teacherInvites/{inviteKey}": {
+      "schema": { "$ref": "#/entities/TeacherInvite" },
+      "description": "SHA-256 keyed teacher invite credentials for center access."
+    },
+    "/adminPortals/{adminKey}": {
+      "schema": { "$ref": "#/entities/AdminPortal" },
+      "description": "SHA-256 keyed admin passcode lookup documents for center administration."
+    }
+  }
+}
