@@ -290,7 +290,9 @@ class MainViewModel(
                             (myTeacherRecord != null && (it.assignedTeacherId == myTeacherRecord.id || it.id in myTeacherRecord.assignedGroupIds))
                     }
                     val visibleStudents = if (isAdmin) base.students else base.students.filter {
-                        it.teacherUid == currentUserId || visibleGroups.any { g -> g.id == it.groupId }
+                        it.teacherUid == currentUserId ||
+                            currentUserId in it.memberUids ||
+                            visibleGroups.any { g -> g.id == it.groupId }
                     }
                     val visibleStudentIds = visibleStudents.map { it.id }.toSet()
                     val visibleAttendance = if (isAdmin) base.attendance else base.attendance.filter { it.studentId in visibleStudentIds }
@@ -538,7 +540,8 @@ class MainViewModel(
                 monthlyFee = monthlyFee,
                 discountPercent = discountPercent,
                 portalLogin = portalLogin,
-                portalCode = portalCode
+                portalCode = portalCode,
+                actingTeacherUid = if (data.isAdmin) "" else data.profile.userId
             ).onSuccess { savedStudent ->
                 syncStudentPortalSnapshot(data, savedStudent)
                 _snackbarMessage.value = if (existing == null) {
@@ -569,7 +572,8 @@ class MainViewModel(
                 monthlyFee = student.monthlyFee,
                 discountPercent = student.discountPercent,
                 portalLogin = student.portalLogin.ifBlank { fresh.login },
-                portalCode = fresh.code
+                portalCode = fresh.code,
+                actingTeacherUid = if (data.isAdmin) "" else data.profile.userId
             ).onSuccess { savedStudent ->
                 syncStudentPortalSnapshot(data, savedStudent)
                 _snackbarMessage.value = "Yangi kirish kodi yaratildi: ${savedStudent.portalCode}"
@@ -655,14 +659,14 @@ class MainViewModel(
                     if (status == AttendanceStatus.KELMADI || status == AttendanceStatus.KECHIKDI) {
                         val isAbsent = status == AttendanceStatus.KELMADI
                         val title = if (isAbsent) {
-                            "Darsga kelmadi: ${student.fullName}"
+                            "Davomat haqida xabar: ${student.fullName}"
                         } else {
-                            "Darsga kechikdi: ${student.fullName}"
+                            "Kechikish haqida xabar: ${student.fullName}"
                         }
                         val msg = if (isAbsent) {
-                            "${student.fullName} ($date) darsga kelmadi. Guruh: ${student.groupName}."
+                            "Hurmatli ota-ona, farzandingiz ${student.fullName} $date kuni darsda qatnashmadi. Guruh: ${student.groupName}. Agar uzrli sabab bo'lsa, markaz ma'muriyatiga xabar berishingizni so'raymiz."
                         } else {
-                            "${student.fullName} ($date) darsga kechikib keldi. Guruh: ${student.groupName}."
+                            "Hurmatli ota-ona, farzandingiz ${student.fullName} $date kuni darsga belgilangan vaqtdan kechikib keldi. Guruh: ${student.groupName}. E'tiboringiz uchun rahmat."
                         }
                         sendAndRecordNotification(
                             data.center,
@@ -720,16 +724,16 @@ class MainViewModel(
                     )
                     val updatedHw = data.homework + syntheticHw
                     val nTitle = when (status) {
-                        HomeworkStatus.BAJARILMADI -> "Uy vazifasi bajarilmadi: ${student.fullName}"
+                        HomeworkStatus.BAJARILMADI -> "Uy vazifasi bo'yicha eslatma: ${student.fullName}"
                         HomeworkStatus.QISMAN -> "Uy vazifasi qisman bajarildi: ${student.fullName}"
                         HomeworkStatus.BAJARILDI -> if (readinessScore >= 85) {
-                            "A'lo tayyorgarlik: ${student.fullName}"
+                            "Ajoyib natija! Uy vazifasi: ${student.fullName}"
                         } else {
                             "Uy vazifasi tekshirildi: ${student.fullName}"
                         }
                     }
-                    val commentSuffix = if (comment.isNotBlank()) " Izoh: $comment" else ""
-                    val nMsg = "${student.fullName} — \"$title\" (${status.labelUz}, $readinessScore/100).$commentSuffix"
+                    val commentSuffix = if (comment.isNotBlank()) " O'qituvchi izohi: $comment." else ""
+                    val nMsg = "Hurmatli ota-ona, farzandingiz ${student.fullName}ning \"$title\" nomli uy vazifasi tekshirildi. Natija: ${status.labelUz.lowercase()}. Tayyorlik darajasi: $readinessScore/100.$commentSuffix Batafsil ma'lumotni ota-ona kabinetida ko'rishingiz mumkin."
                     sendAndRecordNotification(
                         data.center,
                         student.id,
@@ -825,8 +829,8 @@ class MainViewModel(
                 raschSe = se
             ).onSuccess { attempt ->
                 _lastAttemptResult.value = attempt
-                val nTitle = "Test natijasi tayyor: ${test.title}"
-                val nMsg = "${student.fullName} — ${attempt.correctCount}/${sortedQuestions.size} (${String.format(Locale.US, "%.1f%%", attempt.percentage)}), Rasch Theta: ${String.format(Locale.US, "%.2f", attempt.raschTheta)}"
+                val nTitle = "Test natijasi: ${student.fullName}"
+                val nMsg = "Hurmatli ota-ona, farzandingiz ${student.fullName} \"${test.title}\" testida ${sortedQuestions.size} ta savoldan ${attempt.correctCount} tasiga to'g'ri javob berdi. Natija: ${String.format(Locale.US, "%.1f%%", attempt.percentage)}. Batafsil natija va rivojlanish ko'rsatkichlari ota-ona kabinetida mavjud."
                 sendAndRecordNotification(
                     data.center,
                     student.id,
@@ -908,12 +912,12 @@ class MainViewModel(
                 val nType: NotificationType
                 if (remaining > 0.0) {
                     nType = NotificationType.QARZDORLIK
-                    nTitle = "Qarzdorlik eslatmasi: ${studentAnalytics.student.fullName}"
-                    nMsg = "$monthKey oyi uchun ${paidAmount.toLong()} so'm to'landi, ${remaining.toLong()} so'm qarzdorlik qoldi."
+                    nTitle = "To'lov qabul qilindi — qoldiq mavjud"
+                    nMsg = "Hurmatli ota-ona, ${studentAnalytics.student.fullName} uchun $monthKey oyi bo'yicha ${paidAmount.toLong()} so'm to'lov qayd etildi. To'lovdan keyingi qoldiq: ${remaining.toLong()} so'm. To'lovingiz uchun rahmat."
                 } else {
                     nType = NotificationType.TOLOV_MUDDAT
-                    nTitle = "To'lov qabul qilindi: ${studentAnalytics.student.fullName}"
-                    nMsg = "$monthKey oyi uchun ${paidAmount.toLong()} so'm to'lov to'liq qayd etildi."
+                    nTitle = "To'lov muvaffaqiyatli qayd etildi"
+                    nMsg = "Hurmatli ota-ona, ${studentAnalytics.student.fullName} uchun $monthKey oyi bo'yicha ${paidAmount.toLong()} so'm to'lov qabul qilindi. Oylik to'lov to'liq yopildi. Ishonchingiz uchun rahmat!"
                 }
                 sendAndRecordNotification(
                     data.center,
@@ -953,8 +957,8 @@ class MainViewModel(
                     item.student.id,
                     item.student.fullName,
                     NotificationType.TOLOV_MUDDAT,
-                    "Oylik to'lov muddati: ${item.student.fullName}",
-                    "${currentMonthKey()} oyi uchun ${item.currentMonthDebt.toLong()} so'm qarzdorlik mavjud."
+                    "Oylik to'lov bo'yicha eslatma",
+                    "Hurmatli ota-ona, ${item.student.fullName} uchun ${currentMonthKey()} oyi bo'yicha ${item.currentMonthDebt.toLong()} so'm to'lov qoldig'i mavjud. Agar to'lovni amalga oshirgan bo'lsangiz, ushbu eslatmani e'tiborsiz qoldirishingiz mumkin. Rahmat!"
                 )
             }
             _snackbarMessage.value = "${debtors.size} ta qarzdor o'quvchi uchun eslatma yaratildi."
@@ -972,14 +976,14 @@ class MainViewModel(
         val totalDebt = debtors.sumOf { it.currentMonthDebt }.toLong()
         val topStudent = data.studentAnalytics.firstOrNull()
 
-        val title = "Kunlik markaz xulosasi ($today)"
+        val title = "Kun yakuni: ta'lim markazi hisoboti ($today)"
         val body = buildString {
-            append("O'quvchilar: ${data.students.size} ta. ")
-            append("Bugun kelmagan: $absentCount, kechikkan: $lateCount. ")
-            append("Tugallanmagan vazifalar: $pendingHwCount ta. ")
-            append("Qarzdorlar: ${debtors.size} ta (${totalDebt} so'm).")
+            append("Bugungi faol o'quvchilar soni: ${data.students.size} nafar. ")
+            append("Davomat: $absentCount nafar o'quvchi darsda qatnashmadi, $lateCount nafari kechikdi. ")
+            append("Tekshiruv kutilayotgan uy vazifalari: $pendingHwCount ta. ")
+            append("To'lov qoldig'i mavjud o'quvchilar: ${debtors.size} nafar; jami qoldiq: ${totalDebt} so'm.")
             if (topStudent != null) {
-                append(" Yetakchi: ${topStudent.student.fullName} (${String.format(Locale.US, "%.1f", topStudent.overallRatingScore)} ball).")
+                append(" Hozirgi reyting yetakchisi: ${topStudent.student.fullName} — ${String.format(Locale.US, "%.1f", topStudent.overallRatingScore)} ball. ")
             }
         }
         val summaryType = if (debtors.isNotEmpty()) NotificationType.TOLOV_MUDDAT else NotificationType.DAVOMAT
@@ -1093,7 +1097,9 @@ class MainViewModel(
         manual: Boolean,
         overrideGithubRepo: String = ""
     ) {
-        val repoToCheck = overrideGithubRepo.trim().ifBlank { center.githubUpdateRepo.trim() }
+        val repoToCheck = overrideGithubRepo.trim().ifBlank {
+            center.githubUpdateRepo.trim().ifBlank { "itkoders/Manfi" }
+        }
         val centerUpdate = AppUpdateChecker.resolveCenterUpdate(
             center = center,
             currentCode = BuildConfig.VERSION_CODE,
