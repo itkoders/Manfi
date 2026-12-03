@@ -174,8 +174,8 @@ object AppNotificationHelper {
         val newTest = firstTestSummary(snapshot.recentTestsJson).orEmpty()
         if (newTest.isNotBlank() && newTest != oldTest) {
             return Triple(
-                "Yangi test natijasi: ${snapshot.studentName}",
-                newTest,
+                "Test natijasi yangilandi",
+                "Hurmatli ota-ona, farzandingiz ${snapshot.studentName}ning test natijasi tayyor. $newTest. Batafsil natija va tahlilni ota-ona kabinetida ko'rishingiz mumkin.",
                 NotificationType.TEST
             )
         }
@@ -183,8 +183,8 @@ object AppNotificationHelper {
         val newHw = firstHomeworkSummary(snapshot.recentHomeworkJson).orEmpty()
         if (newHw.isNotBlank() && newHw != oldHw) {
             return Triple(
-                "Uy vazifasi yangilandi: ${snapshot.studentName}",
-                newHw,
+                "Uy vazifasi tekshirildi",
+                "Hurmatli ota-ona, farzandingiz ${snapshot.studentName}ning uy vazifasi tekshirildi. $newHw. O'qituvchi izohlarini ota-ona kabinetida ko'rishingiz mumkin.",
                 NotificationType.VAZIFA
             )
         }
@@ -193,23 +193,23 @@ object AppNotificationHelper {
         val newPaid = snapshot.currentMonthPaid.toLong()
         if (newPaid > oldPaid) {
             return Triple(
-                "To'lov tasdiqlandi: ${snapshot.studentName}",
-                if (newDebt > 0L) "Qolgan qarzdorlik: $newDebt so'm" else "Joriy oy to'lovi to'liq yopildi.",
+                "To'lov muvaffaqiyatli qayd etildi",
+                if (newDebt > 0L) "Rahmat! ${snapshot.studentName} uchun to'lov qabul qilindi. Qolgan to'lov: $newDebt so'm." else "Rahmat! ${snapshot.studentName} uchun joriy oy to'lovi to'liq yopildi.",
                 NotificationType.TOLOV_MUDDAT
             )
         }
         if (newDebt > oldDebt && newDebt > 0L) {
             return Triple(
-                "Qarzdorlik eslatmasi: ${snapshot.studentName}",
-                "Joriy oy uchun $newDebt so'm to'lov qarzdorligi mavjud.",
+                "Oylik to'lov bo'yicha eslatma",
+                "Hurmatli ota-ona, ${snapshot.studentName} uchun joriy oy bo'yicha $newDebt so'm to'lov qoldig'i mavjud. Agar to'lovni amalga oshirgan bo'lsangiz, ushbu eslatmani e'tiborsiz qoldirishingiz mumkin.",
                 NotificationType.QARZDORLIK
             )
         }
 
         if (snapshot.absentCount > oldAbsent || snapshot.lateCount > oldLate) {
             return Triple(
-                "Davomat yangilanishi: ${snapshot.studentName}",
-                "Jami kelmagan: ${snapshot.absentCount}, kechikkan: ${snapshot.lateCount}.",
+                "Davomat bo'yicha yangilanish",
+                "Hurmatli ota-ona, ${snapshot.studentName}ning davomat ma'lumotlari yangilandi. Jami qatnashmagan darslar: ${snapshot.absentCount}, kechikishlar: ${snapshot.lateCount}. Batafsil ma'lumot ota-ona kabinetida.",
                 NotificationType.DAVOMAT
             )
         }
