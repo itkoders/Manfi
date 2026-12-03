@@ -1,5 +1,5 @@
 -- Manfi API row-level security migration.
--- Rebuilds the currently verified tenant policies; safe to re-run.
+-- Rebuilds the verified tenant policies; safe to re-run.
 
 ALTER TABLE manfi.centers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE manfi.centers FORCE ROW LEVEL SECURITY;
@@ -78,12 +78,12 @@ WITH CHECK ((((current_setting('app.role'::text, true) = 'admin'::text) AND (cen
 
 DROP POLICY IF EXISTS students_scope ON manfi.students;
 CREATE POLICY students_scope ON manfi.students
-USING ((((current_setting('app.role'::text, true) = 'admin'::text) AND (center_id = current_setting('app.center_id'::text, true))) OR ((current_setting('app.role'::text, true) = 'teacher'::text) AND (center_id = current_setting('app.center_id'::text, true)) AND ((teacher_uid = current_setting('app.teacher_uid'::text, true)) OR (group_id IN ( SELECT g.id
+USING ((((current_setting('app.role'::text, true) = 'admin'::text) AND (center_id = current_setting('app.center_id'::text, true))) OR ((current_setting('app.role'::text, true) = 'teacher'::text) AND (center_id = current_setting('app.center_id'::text, true)) AND (((current_setting('app.teacher_uid'::text, true) <> ''::text) AND (teacher_uid = current_setting('app.teacher_uid'::text, true))) OR (group_id IN ( SELECT g.id
    FROM manfi.study_groups g
-  WHERE ((g.center_id = current_setting('app.center_id'::text, true)) AND ((g.teacher_uid = current_setting('app.teacher_uid'::text, true)) OR (g.assigned_teacher_id = current_setting('app.teacher_id'::text, true)))))))) OR ((current_setting('app.role'::text, true) = 'parent'::text) AND (id = current_setting('app.student_id'::text, true))) OR (current_setting('app.role'::text, true) = 'login'::text)))
-WITH CHECK ((((current_setting('app.role'::text, true) = 'admin'::text) AND (center_id = current_setting('app.center_id'::text, true))) OR ((current_setting('app.role'::text, true) = 'teacher'::text) AND (center_id = current_setting('app.center_id'::text, true)) AND ((teacher_uid = current_setting('app.teacher_uid'::text, true)) OR (group_id IN ( SELECT g.id
+  WHERE ((g.center_id = current_setting('app.center_id'::text, true)) AND (((current_setting('app.teacher_uid'::text, true) <> ''::text) AND (g.teacher_uid = current_setting('app.teacher_uid'::text, true))) OR (g.assigned_teacher_id = current_setting('app.teacher_id'::text, true)))))))) OR ((current_setting('app.role'::text, true) = 'parent'::text) AND (id = current_setting('app.student_id'::text, true))) OR (current_setting('app.role'::text, true) = 'login'::text)))
+WITH CHECK ((((current_setting('app.role'::text, true) = 'admin'::text) AND (center_id = current_setting('app.center_id'::text, true))) OR ((current_setting('app.role'::text, true) = 'teacher'::text) AND (center_id = current_setting('app.center_id'::text, true)) AND (((current_setting('app.teacher_uid'::text, true) <> ''::text) AND (teacher_uid = current_setting('app.teacher_uid'::text, true))) OR (group_id IN ( SELECT g.id
    FROM manfi.study_groups g
-  WHERE ((g.center_id = current_setting('app.center_id'::text, true)) AND ((g.teacher_uid = current_setting('app.teacher_uid'::text, true)) OR (g.assigned_teacher_id = current_setting('app.teacher_id'::text, true))))))))));
+  WHERE ((g.center_id = current_setting('app.center_id'::text, true)) AND (((current_setting('app.teacher_uid'::text, true) <> ''::text) AND (g.teacher_uid = current_setting('app.teacher_uid'::text, true))) OR (g.assigned_teacher_id = current_setting('app.teacher_id'::text, true))))))))));
 
 DROP POLICY IF EXISTS study_groups_scope ON manfi.study_groups;
 CREATE POLICY study_groups_scope ON manfi.study_groups
