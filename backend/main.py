@@ -81,7 +81,10 @@ def validate_sql(sql: str) -> tuple[str, set[str]]:
         raise HTTPException(403, "Bu SQL amali ruxsat etilmagan")
     if re.search(r"\b(drop|alter|truncate|grant|revoke|copy|call|do|create|vacuum|attach|detach)\b", normalized, re.I):
         raise HTTPException(403, "Bu SQL amali ruxsat etilmagan")
-    mentioned = set(re.findall(r"\b(?:from|join|into|update)\s+([a-z_][a-z0-9_]*)", normalized, re.I))
+    mentioned = set(re.findall(r"\b(?:from|join|into)\s+([a-z_][a-z0-9_]*)", normalized, re.I))
+    update_match = re.match(r"^update\s+([a-z_][a-z0-9_]*)", normalized, re.I)
+    if update_match:
+        mentioned.add(update_match.group(1).lower())
     if not mentioned or not mentioned.issubset(TABLES):
         raise HTTPException(403, "Jadvalga murojaat ruxsat etilmagan")
     return normalized, mentioned
