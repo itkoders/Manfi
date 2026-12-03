@@ -1,41 +1,197 @@
+import base64
+import hashlib
+import hmac
+import json
 import os
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
+import re
+import time
+from typing import Any
+
 import psycopg
 from psycopg.rows import dict_row
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
-app = FastAPI(title="Manfi API", version="0.2.0")
-
+app = FastAPI(title="Manfi API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+TABLES = {
+    "centers", "admin_portals", "teachers", "study_groups", "students",
+    "attendance_records", "homework_records", "assessment_tests",
+    "test_attempts", "payment_records", "notification_records", "parent_portals",
+}
+AUTH_PATTERNS = {
+    "admin": re.compile(r"^select\s+\*\s+from\s+admin_portals\s+where\s+admin_key\s*=\s*\$1::text\s+limit\s+1$", re.I),
+    "teacher": re.compile(r"^select\s+\*\s+from\s+teachers\s+where\s+invite_key\s*=\s*\$1::text\s+limit\s+1$", re.I),
+    "parent_portal": re.compile(r"^select\s+\*\s+from\s+parent_portals\s+where\s+portal_key\s*=\s*\$1::text\s+limit\s+1$", re.I),
+    "parent_student": re.compile(r"^select\s+\*\s+from\s+students\s+where\s+portal_key\s*=\s*\$1::text\s+limit\s+1$", re.I),
+}
+
+class QueryInput(BaseModel):
+    query: str = Field(min_length=1, max_length=20000)
+    params: list[Any] = Field(default_factory=list, max_length=100)
 
 def db():
     url = os.getenv("DATABASE_URL")
     if not url:
         raise RuntimeError("DATABASE_URL is not configured")
-    conn = psycopg.connect(url, row_factory=dict_row, connect_timeout=8)
-    # Keep Manfi data isolated from other applications sharing this Neon project.
+    conn = psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
     conn.execute("SET search_path TO manfi")
     return conn
 
+def secret() -> bytes:
+    value = os.getenv("SESSION_SECRET", "")
+    if len(value) < 32:
+        raise RuntimeError("SESSION_SECRET is not configured")
+    return value.encode()
+
+def make_token(claims: dict) -> str:
+    payload = dict(claims, exp=int(time.time()) + 60 * 60 * 24 * 30)
+    raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).rstrip(b"=")
+    sig = hmac.new(secret(), raw, hashlib.sha256).digest()
+    return raw.decode() + "." + base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
+
+def read_token(value: str | None) -> dict | None:
+    if not value or not value.startswith("Bearer "):
+        return None
+    try:
+        raw, signature = value[7:].split(".", 1)
+        expected = base64.urlsafe_b64encode(hmac.new(secret(), raw.encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
+        if not hmac.compare_digest(signature, expected):
+            return None
+        data = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+        if int(data.get("exp", 0)) < int(time.time()):
+            return None
+        return data
+    except Exception:
+        return None
+
+def validate_sql(sql: str) -> tuple[str, set[str]]:
+    normalized = re.sub(r"\s+", " ", sql.strip()).rstrip(";").strip()
+    if ";" in normalized or "--" in normalized or "/*" in normalized or "*/" in normalized:
+        raise HTTPException(400, "So'rov formati noto'g'ri")
+    if not re.match(r"^(select|insert|update|delete)\b", normalized, re.I):
+        raise HTTPException(403, "Bu SQL amali ruxsat etilmagan")
+    if re.search(r"\b(drop|alter|truncate|grant|revoke|copy|call|do|create|vacuum|attach|detach)\b", normalized, re.I):
+        raise HTTPException(403, "Bu SQL amali ruxsat etilmagan")
+    mentioned = set(re.findall(r"\b(?:from|join|into|update)\s+([a-z_][a-z0-9_]*)", normalized, re.I))
+    if not mentioned or not mentioned.issubset(TABLES):
+        raise HTTPException(403, "Jadvalga murojaat ruxsat etilmagan")
+    return normalized, mentioned
+
+def issue_for_auth(kind: str, rows: list[dict]) -> str | None:
+    if not rows:
+        return None
+    row = rows[0]
+    if kind == "admin" and row.get("active", True):
+        return make_token({"role": "admin", "center_id": row["center_id"]})
+    if kind == "teacher" and row.get("active", True):
+        return make_token({
+            "role": "teacher", "center_id": row["center_id"],
+            "teacher_id": row["id"], "teacher_uid": row.get("teacher_uid") or "",
+        })
+    if kind == "parent_portal" and row.get("parent_portal_enabled", True):
+        return make_token({
+            "role": "parent", "center_id": row["center_id"],
+            "student_id": row["student_id"], "portal_key": row["portal_key"],
+        })
+    if kind == "parent_student":
+        return make_token({
+            "role": "parent", "center_id": row["center_id"],
+            "student_id": row["id"], "portal_key": row["portal_key"],
+        })
+    return None
+
+def set_scope(conn, claims: dict):
+    role = claims.get("role", "")
+    conn.execute("SELECT set_config('app.role', %s, true)", (role,))
+    conn.execute("SELECT set_config('app.center_id', %s, true)", (str(claims.get("center_id", "")),))
+    conn.execute("SELECT set_config('app.teacher_id', %s, true)", (str(claims.get("teacher_id", "")),))
+    conn.execute("SELECT set_config('app.teacher_uid', %s, true)", (str(claims.get("teacher_uid", "")),))
+    conn.execute("SELECT set_config('app.student_id', %s, true)", (str(claims.get("student_id", "")),))
+    conn.execute("SELECT set_config('app.portal_key', %s, true)", (str(claims.get("portal_key", "")),))
+
 @app.get("/")
 def root():
-    return {"service": "manfi-api", "status": "ok", "version": "0.2.0"}
+    return {"service": "manfi-api", "status": "ok", "version": "1.0.0"}
 
 @app.get("/health")
 def health():
     try:
         with db() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT current_schema() AS schema_name, COUNT(*) AS table_count FROM information_schema.tables WHERE table_schema = current_schema()")
-                row = cur.fetchone()
-        if not row or row["schema_name"] != "manfi" or row["table_count"] < 11:
+            row = conn.execute(
+                "SELECT current_schema() AS schema_name, COUNT(*) AS table_count "
+                "FROM information_schema.tables WHERE table_schema = current_schema()"
+            ).fetchone()
+        if not row or row["schema_name"] != "manfi" or row["table_count"] < 12:
             raise RuntimeError("Manfi schema is not ready")
         return {"status": "healthy", "database": "connected", "schema": "manfi", "tables": row["table_count"]}
     except Exception:
-        raise HTTPException(status_code=503, detail="Manfi database is not ready")
+        raise HTTPException(503, "Manfi database is not ready")
+
+@app.post("/v1/query")
+def query_api(body: QueryInput, authorization: str | None = Header(default=None)):
+    sql, tables = validate_sql(body.query)
+    claims = read_token(authorization)
+    auth_kind = next((kind for kind, pattern in AUTH_PATTERNS.items() if pattern.match(sql)), None)
+
+    # Only the four existing code-login lookups are available without a session.
+    if claims is None and auth_kind is None:
+        # First-run center creation: users can create a new isolated center and its own admin key.
+        is_center_create = bool(re.match(r"^insert\s+into\s+centers\b", sql, re.I))
+        is_admin_portal_create = bool(re.match(r"^insert\s+into\s+admin_portals\b", sql, re.I))
+        if not (is_center_create or is_admin_portal_create):
+            raise HTTPException(401, "Avval kabinetga kirish kerak")
+
+    with db() as conn:
+        if claims:
+            set_scope(conn, claims)
+        elif auth_kind:
+            # Login lookups are tightly matched above; RLS is bypassed only for this single lookup.
+            conn.execute("SELECT set_config('app.role', 'login', true)")
+            conn.execute("SELECT set_config('app.center_id', '', true)")
+            conn.execute("SELECT set_config('app.teacher_id', '', true)")
+            conn.execute("SELECT set_config('app.teacher_uid', '', true)")
+            conn.execute("SELECT set_config('app.student_id', '', true)")
+            conn.execute("SELECT set_config('app.portal_key', '', true)")
+        elif re.match(r"^insert\s+into\s+centers\b", sql, re.I):
+            conn.execute("SELECT set_config('app.role', 'bootstrap', true)")
+        else:
+            # A first-run admin portal can only point to the center and owner created by this client.
+            conn.execute("SELECT set_config('app.role', 'bootstrap', true)")
+
+        try:
+            cursor = conn.execute(sql, body.params)
+            rows = [dict(row) for row in cursor.fetchall()] if cursor.description else []
+            row_count = cursor.rowcount if cursor.rowcount >= 0 else len(rows)
+            token = issue_for_auth(auth_kind, rows) if auth_kind else None
+
+            # After teacher invite claim, bind the issued session to the UID just written.
+            if claims and claims.get("role") == "teacher" and re.match(r"^update\s+teachers\b", sql, re.I):
+                uid = str(body.params[0]) if body.params else ""
+                if uid:
+                    claims["teacher_uid"] = uid
+                    token = make_token(claims)
+
+            # Bootstrap admin session is issued only after the admin portal insert succeeds.
+            if not claims and re.match(r"^insert\s+into\s+admin_portals\b", sql, re.I):
+                if len(body.params) >= 4:
+                    portal = conn.execute(
+                        "SELECT center_id, active FROM admin_portals WHERE admin_key = %s LIMIT 1",
+                        (str(body.params[0]),),
+                    ).fetchone()
+                    if portal and portal["active"]:
+                        token = make_token({"role": "admin", "center_id": portal["center_id"]})
+            return {"rows": rows, "rowCount": row_count, "session_token": token}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            code = getattr(exc, "sqlstate", "") or ""
+            raise HTTPException(400, detail={"message": str(exc), "code": code})
