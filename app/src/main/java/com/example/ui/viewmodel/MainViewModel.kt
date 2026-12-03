@@ -496,7 +496,8 @@ class MainViewModel(
                 teacherName = teacherName.ifBlank { data.profile.displayName },
                 scheduleDays = scheduleDays.ifBlank { "Du-Chor-Ju" },
                 lessonTime = lessonTime.ifBlank { "15:00" },
-                assignedTeacher = assignedTeacher
+                assignedTeacher = assignedTeacher,
+                actingTeacherUid = if (data.isAdmin) "" else data.profile.userId
             ).onSuccess {
                 _snackbarMessage.value = if (existing == null) "Guruh qo'shildi." else "Guruh yangilandi."
             }.onFailure {
@@ -608,7 +609,8 @@ class MainViewModel(
                     monthlyFee = stu.monthlyFee,
                     discountPercent = stu.discountPercent,
                     portalLogin = stu.portalLogin.ifBlank { fresh.login },
-                    portalCode = stu.portalCode.ifBlank { fresh.code }
+                    portalCode = stu.portalCode.ifBlank { fresh.code },
+                    actingTeacherUid = if (data.isAdmin) "" else data.profile.userId
                 ).getOrNull() ?: stu
             } else {
                 stu
@@ -641,7 +643,10 @@ class MainViewModel(
     ) {
         val data = currentData() ?: return
         viewModelScope.launch {
-            repository.recordAttendance(data.center, student, date, status, note, existing)
+            repository.recordAttendance(
+                data.center, student, date, status, note, existing,
+                actingTeacherUid = if (data.isAdmin) "" else data.profile.userId
+            )
                 .onSuccess {
                     val syntheticAtt = AttendanceRecord(
                         id = existing?.id ?: "${student.id}_${date.replace("-", "")}",
@@ -709,7 +714,10 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
-            repository.saveHomework(data.center, student, assignedDate, title, content, status, readinessScore, comment)
+            repository.saveHomework(
+                data.center, student, assignedDate, title, content, status, readinessScore, comment,
+                actingTeacherUid = if (data.isAdmin) "" else data.profile.userId
+            )
                 .onSuccess {
                     val syntheticHw = HomeworkRecord(
                         id = UUID.randomUUID().toString().take(12),
@@ -776,7 +784,10 @@ class MainViewModel(
             return
         }
         viewModelScope.launch {
-            repository.saveTest(data.center, title, subject.ifBlank { "Umumiy" }, groupId, durationMinutes, questions)
+            repository.saveTest(
+                data.center, title, subject.ifBlank { "Umumiy" }, groupId, durationMinutes, questions,
+                actingTeacherUid = if (data.isAdmin) "" else data.profile.userId
+            )
                 .onSuccess { _snackbarMessage.value = "Test saqlandi (${questions.size} ta savol)." }
                 .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Testni saqlashda xatolik" }
         }
@@ -826,7 +837,8 @@ class MainViewModel(
                 answers = answers,
                 uncertainQuestions = uncertainQuestions,
                 raschTheta = theta,
-                raschSe = se
+                raschSe = se,
+                actingTeacherUid = if (data.isAdmin) "" else data.profile.userId
             ).onSuccess { attempt ->
                 _lastAttemptResult.value = attempt
                 val nTitle = "Test natijasi: ${student.fullName}"
@@ -891,7 +903,8 @@ class MainViewModel(
                 alreadyPaidThisMonth = studentAnalytics.currentMonthPaid,
                 paymentDate = todayDate(),
                 paymentType = paymentType,
-                note = note
+                note = note,
+                actingTeacherUid = if (data.isAdmin) "" else data.profile.userId
             ).onSuccess {
                 val remaining = (studentAnalytics.currentMonthDue - (studentAnalytics.currentMonthPaid + paidAmount)).coerceAtLeast(0.0)
                 val syntheticPayment = PaymentRecord(
@@ -1015,7 +1028,10 @@ class MainViewModel(
             val tgRes = TelegramService.sendMessage(tg.botToken, tg.chatId, title, message)
             sentTg = tgRes.isSuccess
         }
-        repository.createNotification(center, studentId, studentName, type, title, message, sentTg)
+        repository.createNotification(
+            center, studentId, studentName, type, title, message, sentTg,
+            actingTeacherUid = currentData()?.let { if (it.isAdmin) "" else it.profile.userId }.orEmpty()
+        )
     }
 
     fun sendManualTelegramAlert(notification: NotificationRecord) {

@@ -971,7 +971,8 @@ class CenterRepository(
         teacherName: String,
         scheduleDays: String,
         lessonTime: String,
-        assignedTeacher: TeacherRecord? = null
+        assignedTeacher: TeacherRecord? = null,
+        actingTeacherUid: String = ""
     ): Result<Unit> {
         val id = existingGroup?.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString().replace("-", "").take(20)
         return try {
@@ -979,6 +980,7 @@ class CenterRepository(
             val resolvedTeacherName = assignedTeacher?.fullName ?: teacherName.trim().take(120)
             val resolvedTeacherUid = when {
                 assignedTeacher != null && assignedTeacher.isClaimedByTeacher() -> assignedTeacher.teacherUid
+                actingTeacherUid.isNotBlank() && !actingTeacherUid.startsWith("pending_") -> actingTeacherUid.trim()
                 existingGroup != null && existingGroup.teacherUid.isNotBlank() -> existingGroup.teacherUid
                 else -> center.ownerUid.ifBlank { "admin_${center.id}" }
             }
@@ -1475,7 +1477,8 @@ class CenterRepository(
         date: String,
         status: AttendanceStatus,
         note: String,
-        existingRecord: AttendanceRecord?
+        existingRecord: AttendanceRecord?,
+        actingTeacherUid: String = ""
     ): Result<Unit> {
         val docId = existingRecord?.id?.takeIf { it.isNotBlank() }
             ?: "${student.id}_${date.replace("-", "")}"
@@ -1483,7 +1486,8 @@ class CenterRepository(
             val monthKey = date.take(7)
             val now = nowEpochSec()
             val nextVersion = if (existingRecord == null) 1L else existingRecord.version + 1L
-            val uid = center.ownerUid.ifBlank { "admin_${center.id}" }
+            val uid = actingTeacherUid.trim().takeIf { it.isNotBlank() && !it.startsWith("pending_") }
+                ?: center.ownerUid.ifBlank { "admin_${center.id}" }
             neon.query(
                 """
                 INSERT INTO attendance_records (
@@ -1533,12 +1537,14 @@ class CenterRepository(
         content: String,
         status: HomeworkStatus,
         readinessScore: Int,
-        comment: String
+        comment: String,
+        actingTeacherUid: String = ""
     ): Result<Unit> {
         val id = UUID.randomUUID().toString().replace("-", "").take(20)
         return try {
             val now = nowEpochSec()
-            val uid = center.ownerUid.ifBlank { "admin_${center.id}" }
+            val uid = actingTeacherUid.trim().takeIf { it.isNotBlank() && !it.startsWith("pending_") }
+                ?: center.ownerUid.ifBlank { "admin_${center.id}" }
             neon.query(
                 """
                 INSERT INTO homework_records (
@@ -1584,12 +1590,14 @@ class CenterRepository(
         subject: String,
         groupId: String,
         durationMinutes: Int,
-        questions: List<TestQuestion>
+        questions: List<TestQuestion>,
+        actingTeacherUid: String = ""
     ): Result<Unit> {
         val id = UUID.randomUUID().toString().replace("-", "").take(20)
         return try {
             val now = nowEpochSec()
-            val uid = center.ownerUid.ifBlank { "admin_${center.id}" }
+            val uid = actingTeacherUid.trim().takeIf { it.isNotBlank() && !it.startsWith("pending_") }
+                ?: center.ownerUid.ifBlank { "admin_${center.id}" }
             val qJson = JSONArray(
                 questions.mapIndexed { idx, q ->
                     JSONObject().apply {
@@ -1653,7 +1661,8 @@ class CenterRepository(
         answers: List<String>,
         uncertainQuestions: List<Int>,
         raschTheta: Double,
-        raschSe: Double
+        raschSe: Double,
+        actingTeacherUid: String = ""
     ): Result<TestAttempt> {
         val safeKey = attemptKey.replace(Regex("[^a-zA-Z0-9_-]"), "").ifBlank {
             UUID.randomUUID().toString().replace("-", "").take(24)
@@ -1680,7 +1689,8 @@ class CenterRepository(
             val wrongCount = total - correctCount
             val pct = (correctCount.toDouble() / total.toDouble()) * 100.0
             val nowEpoch = nowEpochSec()
-            val uid = center.ownerUid.ifBlank { "admin_${center.id}" }
+            val uid = actingTeacherUid.trim().takeIf { it.isNotBlank() && !it.startsWith("pending_") }
+                ?: center.ownerUid.ifBlank { "admin_${center.id}" }
 
             neon.query(
                 """
@@ -1725,7 +1735,7 @@ class CenterRepository(
                     id = safeKey,
                     ownerUid = center.ownerUid,
                     teacherUid = uid,
-                    memberUids = center.memberUids,
+                    memberUids = mergedMembers(center, uid),
                     attemptKey = safeKey,
                     testId = test.id,
                     testTitle = test.title,
@@ -1759,7 +1769,8 @@ class CenterRepository(
         alreadyPaidThisMonth: Double,
         paymentDate: String,
         paymentType: PaymentType,
-        note: String
+        note: String,
+        actingTeacherUid: String = ""
     ): Result<Unit> {
         val id = UUID.randomUUID().toString().replace("-", "").take(20)
         return try {
@@ -1767,7 +1778,8 @@ class CenterRepository(
             val netFee = (student.monthlyFee - discountAmount).coerceAtLeast(0.0)
             val newDebt = (netFee - (alreadyPaidThisMonth + paidAmount)).coerceAtLeast(0.0)
             val now = nowEpochSec()
-            val uid = center.ownerUid.ifBlank { "admin_${center.id}" }
+            val uid = actingTeacherUid.trim().takeIf { it.isNotBlank() && !it.startsWith("pending_") }
+                ?: center.ownerUid.ifBlank { "admin_${center.id}" }
 
             neon.query(
                 """
@@ -1817,12 +1829,14 @@ class CenterRepository(
         type: NotificationType,
         title: String,
         message: String,
-        sentTelegram: Boolean
+        sentTelegram: Boolean,
+        actingTeacherUid: String = ""
     ): Result<Unit> {
         val id = UUID.randomUUID().toString().replace("-", "").take(20)
         return try {
             val now = nowEpochSec()
-            val uid = center.ownerUid.ifBlank { "admin_${center.id}" }
+            val uid = actingTeacherUid.trim().takeIf { it.isNotBlank() && !it.startsWith("pending_") }
+                ?: center.ownerUid.ifBlank { "admin_${center.id}" }
             neon.query(
                 """
                 INSERT INTO notification_records (
