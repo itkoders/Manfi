@@ -94,7 +94,9 @@ def validate_sql(sql: str) -> tuple[str, set[str]]:
         raise HTTPException(400, "So'rov formati noto'g'ri")
     if not re.match(r"^(select|insert|update|delete)\b", normalized, re.I):
         raise HTTPException(403, "Bu SQL amali ruxsat etilmagan")
-    if re.search(r"\b(drop|alter|truncate|grant|revoke|copy|call|do|create|vacuum|attach|detach)\b", normalized, re.I):
+    # INSERT ... ON CONFLICT DO UPDATE is required by teacher, student and group saves.
+    # Top-level procedural DO blocks are already rejected by the statement allowlist above.
+    if re.search(r"\b(drop|alter|truncate|grant|revoke|copy|call|create|vacuum|attach|detach)\b", normalized, re.I):
         raise HTTPException(403, "Bu SQL amali ruxsat etilmagan")
     if re.search(r"\b(set_config|set\s+role|current_setting|pg_[a-z0-9_]*|dblink|lo_import|lo_export|pg_sleep|setval|nextval)\b", normalized, re.I):
         raise HTTPException(403, "Bu SQL funksiyasiga ruxsat etilmagan")
