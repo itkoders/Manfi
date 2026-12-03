@@ -83,6 +83,9 @@ jobs:
             if [[ "$TAG" != v* ]]; then
               TAG="v$TAG"
             fi
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            # Publish each successful main-branch build as an installable release.
+            TAG="v1.1.${GITHUB_RUN_NUMBER}"
           fi
 
           if [[ -n "$TAG" ]]; then
