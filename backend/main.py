@@ -95,7 +95,7 @@ def issue_for_auth(kind: str, rows: list[dict]) -> str | None:
     row = rows[0]
     if kind == "admin" and row.get("active", True):
         return make_token({"role": "admin", "center_id": row["center_id"]})
-    if kind == "teacher" and row.get("active", True):
+    if kind in ("teacher", "teacher_session") and row.get("active", True):
         return make_token({
             "role": "teacher", "center_id": row["center_id"],
             "teacher_id": row["id"], "teacher_uid": row.get("teacher_uid") or "",
