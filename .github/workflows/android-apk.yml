@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - feature/parent-assigned-tests
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
