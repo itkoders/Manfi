@@ -75,13 +75,16 @@ def read_token(value: str | None) -> dict | None:
         return None
 
 def adapt_numbered_params(sql: str, params: list[Any]) -> tuple[str, list[Any]]:
-    """Convert Android/PostgreSQL $1..$n placeholders to psycopg %s placeholders."""
-    indexes = [int(match.group(1)) for match in re.finditer(r"\$(\d+)", sql)]
+    """Convert Android $1 placeholders (including Kotlin raw-string \\$1) to psycopg %s."""
+    placeholder = r"\\?\$(\d+)"
+    indexes = [int(match.group(1)) for match in re.finditer(placeholder, sql)]
     if not indexes:
         return sql, params
     if any(index < 1 or index > len(params) for index in indexes):
         raise HTTPException(400, "SQL parametrlar soni so'rovga mos kelmaydi")
-    adapted_sql = re.sub(r"\$(\d+)", "%s", sql)
+    # Kotlin triple-quoted SQL may contain a literal backslash before each dollar.
+    # Consume that optional backslash together with the placeholder.
+    adapted_sql = re.sub(placeholder, "%s", sql)
     adapted_params = [params[index - 1] for index in indexes]
     return adapted_sql, adapted_params
 
