@@ -30,6 +30,7 @@ TABLES = {
 AUTH_PATTERNS = {
     "admin": re.compile(r"^select\s+\*\s+from\s+admin_portals\s+where\s+admin_key\s*=\s*\$1::text\s+limit\s+1$", re.I),
     "teacher": re.compile(r"^select\s+\*\s+from\s+teachers\s+where\s+invite_key\s*=\s*\$1::text\s+limit\s+1$", re.I),
+    "teacher_session": re.compile(r"^select\\s+\\*\\s+from\\s+teachers\\s+where\\s+center_id\\s*=\\s*\\$1::text\\s+and\\s+teacher_uid\\s*=\\s*\\$2::text\\s+limit\\s+1$", re.I),
     "parent_portal": re.compile(r"^select\s+\*\s+from\s+parent_portals\s+where\s+portal_key\s*=\s*\$1::text\s+limit\s+1$", re.I),
     "parent_student": re.compile(r"^select\s+\*\s+from\s+students\s+where\s+portal_key\s*=\s*\$1::text\s+limit\s+1$", re.I),
 }
